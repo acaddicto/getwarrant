@@ -9,7 +9,7 @@ Last updated 9 December 2026. Everything known to be unfinished, unsafe or undec
 | 1 | Buy `getwarrant.dev` | A purchase. The domain was unregistered on 7 Dec. Passkeys bind to this hostname permanently, so nothing real should be registered until it is live. |
 | 2 | Create the Cloudflare Pages project | Needs a Cloudflare account. Connect `acaddicto/getwarrant`, branch `main`, no build command, output directory `packages/issuer/web`, custom domain `getwarrant.dev`. |
 | 3 | Set `WARRANT_CONSENT_BASE=https://getwarrant.dev/consent` on the Supabase function | Only after 1 and 2. It makes every consent link point at the domain. |
-| 4 | Commit and push the working tree | Not yet approved. The live issuer (v11) was deployed from uncommitted files, so GitHub is behind what is running. |
+| 4 | Approve each commit and push | Done for everything up to 9 Dec (issuer v11 is in `main`). Later work is committed only when you say so. |
 | 5 | Decide the Supabase plan | The free project pauses after about a week idle and takes the issuer down with it. It was found paused on 7 Dec and restored. |
 
 ## Not fixed: security and protocol
@@ -40,7 +40,7 @@ Ordered by how much damage each could do.
 
 - **Deploys are run from a laptop.** `npm run deploy` in `packages/issuer` uploads the working tree with the Supabase CLI, uncommitted changes included. Needs to move into CI, deploying from a commit.
 - **Wire format changed without a version bump.** Action signatures now cover the counterparty, which older clients do not produce. Nothing outside this repo uses the protocol yet; the spec version should move to 0.2 before anything is published.
-- **CI is written but has never run.** `.github/workflows/ci.yml` builds and unit-tests the packages and type-checks the issuer and demo; it runs for the first time after a push. The checks that need the live issuer (`scripts/e2e.ts`, `scripts/consent-browser.ts`, `demo/race.ts`, `demo/mcp.ts`, `demo/live.ts`) are still run by hand because they write to the production database.
+- **CI covers only the offline checks.** It builds and unit-tests the packages and type-checks the issuer and demo on every push. The checks that need the live issuer (`scripts/e2e.ts`, `scripts/consent-browser.ts`, `demo/race.ts`, `demo/mcp.ts`, `demo/live.ts`) are still run by hand because they write to the production database.
 - **Test data in the production database.** Dozens of revoked demo mandates and passkeys from virtual test authenticators, including one under the name `ashan` that blocked a real sign-in on 7 Dec. Stale passkeys can be removed from the dashboard; the rest needs a cleanup or a separate test project.
 - **Build leftovers are committed.** `demo/__pycache__`, `packages/python/**/__pycache__` and `packages/python/warrant_fastapi.egg-info` are tracked in git. They are now ignored for new files but the tracked copies have not been removed.
 
