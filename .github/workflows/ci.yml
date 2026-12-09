@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: core, build and unit tests
+        working-directory: packages/core
+        run: |
+          npm install
+          npm run build
+          npm test
+      - name: node, build and unit tests
+        working-directory: packages/node
+        run: |
+          npm install
+          npm run build
+          npm test
+      - name: issuer, type check and consent page is up to date
+        working-directory: packages/issuer
+        run: |
+          npm install
+          npm run check
+          npm run site
+          git diff --exit-code -- web/consent.html
+      - name: demo, type check
+        working-directory: demo
+        run: |
+          npm install
+          npx tsc --noEmit --allowImportingTsExtensions --module nodenext --moduleResolution nodenext --target es2022 --types node --skipLibCheck *.ts
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install and import
+        working-directory: packages/python
+        run: |
+          pip install ".[signing,test]"
+          python -c "import warrant_fastapi; print('ok')"
+          if [ -d tests ]; then pytest -q; fi
+
+# The checks that need the live issuer (scripts/e2e.ts, demo/race.ts, demo/mcp.ts) are not run here: they write
+# test mandates into the production database. They move into CI once there is a separate test project.

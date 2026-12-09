@@ -128,6 +128,9 @@ describe("verifier: the seven checks fail in order", () => {
   it("1 bad_signature: unknown agent presents the chain", () => {
     expect(run({ action: action({ by: keys.rogue }) }).reason).toBe("bad_signature");
   });
+  it("1 bad_signature: an action signed for one counterparty is presented at another", () => {
+    expect(run({ action: { ...action({ counterparty: "iata:QF" }), counterparty: "iata:SQ" } }).reason).toBe("bad_signature");
+  });
   it("1 bad_chain: sub-mandate whose parent is not the hop before", () => {
     const orphan = { ...farescout, parent: "wrt_01JBQ9F3M2XXXXXXXXXXXXXXXX" };
     expect(run({ chain: [tripwise, orphan] }).reason).toBe("bad_chain");

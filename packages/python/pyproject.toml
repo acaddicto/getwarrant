@@ -12,6 +12,7 @@ requires-python = ">=3.10"
 dependencies = ["fastapi>=0.100", "httpx>=0.25"]
 
 [project.optional-dependencies]
+signing = ["cryptography>=41"]
 test = ["pytest>=7", "pytest-asyncio>=0.21", "uvicorn"]
 
 [tool.setuptools.packages.find]

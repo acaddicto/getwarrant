@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Warrant · Your mandates</title>
+<meta name="warrant-issuer" content="https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#F5F6F9;--surface:#fff;--sunk:#EDEFF4;--line:#D9DDE6;--line-strong:#B9BFCC;--fg:#151A23;--muted:#5B6474;--faint:#8A92A3;--accent:#1F3FBF;--accent-fg:#fff;--accent-soft:#E6EAFB;--good:#1C7A4C;--good-soft:#E2F3EA;--warn:#A8601A;--warn-soft:#FBEFDF;--bad:#B52F2C;--bad-soft:#FBE6E5;--sans:"IBM Plex Sans",system-ui,sans-serif;--serif:"IBM Plex Serif",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1218;--surface:#171B23;--sunk:#1E232D;--line:#2A3040;--line-strong:#3C4457;--fg:#E8EBF2;--muted:#A4ACBD;--faint:#6F788A;--accent:#8EA3FF;--accent-fg:#0B1030;--accent-soft:#1F2744;--good:#5BC98A;--good-soft:#13301F;--warn:#E6A35A;--warn-soft:#352614;--bad:#F07C78;--bad-soft:#3A1816;color-scheme:dark}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{height:100%;display:grid;grid-template-rows:auto 1fr}
+header{height:52px;display:flex;align-items:center;gap:10px;padding:0 max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--surface);font-weight:600;font-size:15px}
+.mark{width:22px;height:22px;border-radius:5px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-family:var(--serif);font-style:italic}
+header .who{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px}
+main{min-height:0;overflow:auto;padding:28px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+.letter{max-width:680px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(20,26,35,.06),0 8px 24px rgba(20,26,35,.06);overflow:hidden}
+.head{padding:26px 28px 22px;border-bottom:1px solid var(--line);display:grid;gap:14px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{margin:0;font-family:var(--serif);font-weight:500;font-size:26px;line-height:1.25;text-wrap:balance}h1 em{font-style:italic;color:var(--accent)}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:620px){.parties{grid-template-columns:1fr}.head,.body,.foot{padding-left:18px;padding-right:18px}}
+.party{display:grid;grid-template-columns:40px 1fr;gap:12px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.logo{width:40px;height:40px;border-radius:8px;display:grid;place-items:center;font-weight:600;background:var(--sunk);border:1px solid var(--line)}.logo.agent{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.name{font-weight:600}.sub{color:var(--muted);font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:500;margin-top:8px;margin-right:6px}.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.good{background:var(--good-soft);color:var(--good)}.pill.accent{background:var(--accent-soft);color:var(--accent)}.pill.neutral{background:var(--sunk);color:var(--muted)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.body{padding:8px 28px 10px}
+.summary{display:grid;gap:10px;padding:16px 0 12px}.srow{display:grid;grid-template-columns:20px 1fr;gap:12px;align-items:start;font-size:14.5px}
+.tick{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:2px}.tick.yes{background:var(--good-soft);color:var(--good)}.tick.no{background:var(--bad-soft);color:var(--bad)}
+.clauses{border-top:1px solid var(--line)}.clause{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}.clause:last-child{border-bottom:0}@media(max-width:620px){.clause{grid-template-columns:1fr;gap:8px}}
+.k{font-weight:600}.k small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.caps{display:grid;gap:6px}.cap{display:flex;gap:10px;align-items:flex-start}
+.limits{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:620px){.limits{grid-template-columns:1fr}}
+.limit{display:grid;gap:5px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.limit label{font-size:12px;color:var(--muted)}
+.limit input,.limit select{width:100%;max-width:160px;height:32px;padding:0 8px;border:1px solid var(--line-strong);border-radius:5px;background:var(--surface);font-family:var(--mono)}
+.req{font-size:11.5px;color:var(--faint)}.req.changed{color:var(--warn)}
+.chip{display:inline-flex;height:26px;padding:0 10px;border-radius:13px;border:1px solid var(--line);background:var(--bg);align-items:center;font-size:12.5px;margin:0 6px 6px 0}
+.foot{padding:18px 28px 22px;border-top:1px solid var(--line);background:var(--bg);display:grid;gap:14px}
+.stamp{display:flex;gap:8px;font-size:12.5px;color:var(--muted);align-items:center}.seal{flex:none;width:28px;height:28px;border-radius:50%;border:1.5px dashed var(--line-strong);display:grid;place-items:center;font-family:var(--serif);font-style:italic;color:var(--faint)}
+.actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);font-weight:500;white-space:nowrap}.btn:hover{background:var(--sunk)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.btn.ghost{border-color:transparent;background:none;color:var(--accent)}.btn.small{height:30px;padding:0 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
+.step{padding:18px 28px;display:grid;gap:12px}.step h2{margin:0;font-size:16px}.step p{margin:0;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row input[type=text]{height:38px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);min-width:220px}
+.mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.err{color:var(--bad);font-size:13px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:8px 16px;font-size:13.5px}.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;max-height:220px;overflow:auto;color:var(--muted)}
+.hidden{display:none!important}
+
+.letter{max-width:820px}
+.sec{padding:20px 28px;border-bottom:1px solid var(--line);display:grid;gap:12px}.sec:last-child{border-bottom:0}@media(max-width:620px){.sec{padding-left:18px;padding-right:18px}}
+.sec h2{margin:0;font-size:15px;display:flex;align-items:center;gap:10px}.sec h2 .count{font-weight:400;color:var(--muted);font-size:13px}.sec p{margin:0;color:var(--muted)}
+.item{border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.item>summary,.item>.line{list-style:none;display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:center;padding:12px 14px}.item>summary{cursor:pointer}.item>summary::-webkit-details-marker{display:none}
+.item .t{font-weight:600;overflow-wrap:anywhere}.item .m{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}.item .pill{margin:0}
+.detail{border-top:1px solid var(--line);padding:14px;display:grid;gap:14px;background:var(--surface)}
+.bar{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}td.num,th.num{text-align:right;font-family:var(--mono)}tr:last-child td{border-bottom:0}
+.btn.danger{color:var(--bad);border-color:var(--bad)}.btn.danger:hover{background:var(--bad-soft)}
+.waiting{border-color:var(--warn);background:var(--warn-soft)}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><span class="mark">w</span>Warrant <span class="who" id="who"></span></header>
+  <main>
+    <div class="letter">
+      <div class="head"><div class="eyebrow">Principal</div><h1 id="title">Loading…</h1></div>
+      <div id="stage"></div>
+    </div>
+  </main>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (minor, ccy) => (minor == null ? "–" : ccy ? new Intl.NumberFormat(undefined, { style: "currency", currency: ccy }).format(minor / 100) : String(minor));
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const act = (type) => String(type || "").split(":").pop().replace(/_/g, " ");
+  // The issuer is pinned in the page; ?issuer= is honoured on localhost only (see the consent page for why).
+  const Q = new URLSearchParams(location.search);
+  const PINNED = document.querySelector('meta[name="warrant-issuer"]').content;
+  const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const BASE = ((LOCAL ? Q.get("issuer") : "") || PINNED).replace(/\/$/, "");
+  const AUTH_KEY = "warrant.assertion", PK_KEY = "warrant.passkey";
+  let assertion = sessionStorage.getItem(AUTH_KEY) || "";
+  const remembered = () => { try { return localStorage.getItem(PK_KEY) || ""; } catch { return ""; } };
+  const remember = (id) => { try { localStorage.setItem(PK_KEY, id); } catch {} };
+  const api = async (method, path, body, auth = true) => {
+    const h = { "content-type": "application/json" };
+    if (auth && assertion) h.authorization = "Warrant-Principal " + assertion;
+    const r = await fetch(BASE + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.message || j.error || r.status), { code: j.error, status: r.status });
+    return j;
+  };
+  let me, open = new Set(), notice = "";
+
+  function signIn(err) {
+    $("title").textContent = "Sign in to see what your agents may do.";
+    $("who").textContent = "";
+    $("stage").innerHTML = '<div class="sec"><p>Your identity root vouches for who you are. This instance accepts the development root <b>demo-wallet</b>: sign in with the name you used when you approved a mandate.</p>' +
+      '<div class="row"><input type="text" id="demoName" placeholder="Your name (demo wallet)" autocomplete="off"><button class="btn primary" id="demoBtn">Sign in with demo wallet</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>";
+    const go = async () => {
+      try { const r = await api("POST", "/dev/assertion", { sub: $("demoName").value }, false); assertion = r.assertion; sessionStorage.setItem(AUTH_KEY, assertion); await load(); }
+      catch (e) { signIn(e.message); }
+    };
+    $("demoBtn").onclick = go;
+    $("demoName").onkeydown = (e) => { if (e.key === "Enter") go(); };
+  }
+  function signOut() { sessionStorage.removeItem(AUTH_KEY); assertion = ""; me = null; signIn(); }
+
+  async function createPasskey() {
+    const { publicKey } = await api("POST", "/passkeys/options");
+    publicKey.challenge = unb64u(publicKey.challenge); publicKey.user.id = unb64u(publicKey.user.id);
+    publicKey.excludeCredentials = (publicKey.excludeCredentials || []).map((c) => ({ ...c, id: unb64u(c.id) }));
+    const cred = await navigator.credentials.create({ publicKey });
+    const resp = cred.response, spki = resp.getPublicKey && resp.getPublicKey();
+    if (!spki) throw new Error("This browser does not expose the credential public key. Try a current Chrome, Safari or Firefox.");
+    await api("POST", "/passkeys", { credential_id: cred.id, client_data_json: b64u(resp.clientDataJSON), public_key_spki: b64u(spki), public_key_alg: resp.getPublicKeyAlgorithm(), label: navigator.platform || null });
+    remember(cred.id);
+  }
+
+  const pill = (status) => '<span class="pill ' + ({ active: "good", revoked: "bad", expired: "neutral", suspended: "warn" }[status] || "neutral") + '">' + esc(status) + "</span>";
+  const agentName = (did, agents) => { const a = agents[did]; return a && a.verified ? esc(a.operator || a.verified_host) : esc(did.replace(/^did:web:/, "")); };
+  const agentMark = (did, agents) => (agents[did] && agents[did].verified ? '<span class="pill good">Domain verified</span>' : '<span class="pill bad">Unverified agent</span>');
+
+  async function load() {
+    try { me = await api("GET", "/me"); } catch (e) { assertion = ""; sessionStorage.removeItem(AUTH_KEY); return signIn(e.status === 401 ? "" : e.message); }
+    const [{ mandates, agents }, { confirmations }] = await Promise.all([api("GET", "/mandates"), api("GET", "/confirmations")]);
+    const name = me.sub.replace(/^pw_demo_/, "");
+    $("who").innerHTML = esc(name + " · " + me.root) + ' · <button class="btn ghost small" id="signOut" style="height:auto;padding:0">Sign out</button>';
+    $("signOut").onclick = signOut;
+    const roots = mandates.filter((m) => !m.parent_id), now = Date.now();
+    const state = (m) => (m.status === "active" && new Date(m.exp).getTime() < now ? "expired" : m.status);
+    const live = roots.filter((m) => state(m) === "active");
+    $("title").innerHTML = live.length ? "<em>" + live.length + "</em> " + (live.length === 1 ? "agent holds" : "agents hold") + " authority to act for you." : "No agent holds authority to act for you.";
+    const byId = Object.fromEntries(mandates.map((m) => [m.id, m]));
+
+    let h = notice ? '<div class="sec"><div class="err">' + esc(notice) + "</div></div>" : "";
+    notice = "";
+    if (confirmations.length) {
+      h += '<div class="sec"><h2>Waiting for you <span class="count">' + confirmations.length + "</span></h2>" + confirmations.map((c) => {
+        const m = byId[c.mandate_id] || {};
+        return '<div class="item waiting"><div class="line"><div><div class="t">' + esc(agentName(m.agent_did || "", agents)) + " wants to " + esc(act(c.action_type)) + (c.amount != null ? " for " + esc(fmt(c.amount, (byId[c.root_id] || m).ccy)) : "") + '</div><div class="m">at ' + esc(c.counterparty) + " · asked " + esc(when(c.created_at)) + " · expires " + esc(new Date(c.expires_at).toLocaleTimeString()) + '</div></div><a class="btn primary small" href="/confirm/' + encodeURIComponent(c.ref) + (LOCAL && Q.get("issuer") ? "?issuer=" + encodeURIComponent(BASE) : "") + '">Review</a></div></div>';
+      }).join("") + "</div>";
+    }
+
+    h += '<div class="sec"><h2>Mandates <span class="count">' + roots.length + '</span><button class="btn ghost small" id="refresh" style="margin-left:auto">Refresh</button></h2>';
+    if (!roots.length) h += "<p>Nothing yet. A mandate appears here when you approve an agent's request.</p>";
+    h += roots.map((m) => {
+      const st = state(m), subs = mandates.filter((x) => x.root_id === m.id && x.parent_id).length, pct = m.total_limit ? Math.min(100, Math.round((m.spent / m.total_limit) * 100)) : 0;
+      return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " : "expired ") + esc(when(m.exp)) + (subs ? " · " + subs + " sub-agent" + (subs === 1 ? "" : "s") : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
+    }).join("") + "</div>";
+
+    const here = remembered();
+    h += '<div class="sec"><h2>Passkeys <span class="count">' + me.passkeys.length + "</span></h2><p>Mandates and confirmations are signed by a passkey on your device; the issuer only holds the public key. Each device needs its own.</p>" +
+      me.passkeys.map((k) => '<div class="item"><div class="line"><div><div class="t">' + esc(k.label || "Passkey") + (k.credential_id === here ? ' <span class="pill accent">This browser</span>' : "") + '</div><div class="m">created ' + esc(when(k.created_at)) + " · " + (k.last_used_at ? "last used " + esc(when(k.last_used_at)) : "never used") + '</div></div><button class="btn small" data-rm="' + esc(k.credential_id) + '">Remove</button></div></div>').join("") +
+      '<div class="row"><button class="btn primary" id="newPk">Create a passkey on this device</button><span class="err" id="pkErr"></span></div></div>';
+    $("stage").innerHTML = h;
+
+    $("refresh").onclick = load;
+    $("newPk").onclick = async () => {
+      try { await createPasskey(); await load(); }
+      catch (e) { $("pkErr").textContent = e.name === "NotAllowedError" ? "The passkey prompt was cancelled or timed out." : e.name === "InvalidStateError" ? "This device already holds a passkey for you." : e.message; }
+    };
+    document.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Remove this passkey? Mandates it already signed stay valid until you revoke them, but it can no longer approve or confirm anything.")) return;
+      try { await api("DELETE", "/passkeys/" + encodeURIComponent(b.dataset.rm)); } catch (e) { notice = e.message; }
+      load();
+    }));
+    document.querySelectorAll("details.item").forEach((d) => {
+      const id = d.dataset.id;
+      d.ontoggle = () => { if (d.open) { open.add(id); detail(id, agents); } else open.delete(id); };
+      if (d.open) detail(id, agents);
+    });
+  }
+
+  async function detail(id, agents) {
+    const box = $("d_" + id);
+    try {
+      const [m, led] = await Promise.all([api("GET", "/mandates/" + id), api("GET", "/mandates/" + id + "/ledger")]);
+      const M = m.mandate, L = M.limits || {}, ccy = L.ccy, st = m.status_signed.status.status;
+      const kv = '<dl class="kv"><dt>Agent</dt><dd><span class="mono">' + esc(M.agent.did) + "</span> " + agentMark(M.agent.did, agents) + "</dd>" +
+        "<dt>May</dt><dd>" + M.scope.may.map((a) => esc(act(a))).join(", ") + "</dd>" +
+        (M.scope.may_not && M.scope.may_not.length ? "<dt>May not</dt><dd>" + M.scope.may_not.map((a) => esc(act(a))).join(", ") + "</dd>" : "") +
+        "<dt>Where</dt><dd>" + M.scope.counterparties.map((c) => '<span class="chip">' + esc(c) + "</span>").join("") + "</dd>" +
+        (L.total != null ? "<dt>Spend</dt><dd>" + esc(fmt(m.spent, ccy)) + " of " + esc(fmt(L.total, ccy)) + " · " + esc(fmt(L.per_txn, ccy)) + " per transaction" + (L.confirm_over != null ? " · asks you above " + esc(fmt(L.confirm_over, ccy)) : "") + '<div class="bar" style="margin-top:6px"><i style="width:' + Math.min(100, Math.round((m.spent / L.total) * 100)) + '%"></i></div></dd>' : "") +
+        "<dt>Valid</dt><dd>" + esc(when(M.nbf * 1000)) + " to " + esc(when(M.exp * 1000)) + "</dd>" +
+        (m.children.length ? "<dt>Handed on to</dt><dd>" + m.children.map((c) => '<div class="row" style="margin-bottom:4px"><span class="mono">' + esc(c.agent_did) + "</span> " + pill(c.status).replace('class="pill', 'style="margin:0" class="pill') + (c.status === "active" && st === "active" ? '<button class="btn small" data-revoke-sub="' + esc(c.id) + '" data-agent="' + esc(c.agent_did.replace(/^did:web:/, "")) + '">Revoke this one</button>' : "") + "</div>").join("") + "</dd>" : "") +
+        (m.revoked_at ? "<dt>Revoked</dt><dd>" + esc(when(m.revoked_at)) + " by " + esc(m.revoked_by) + (m.revoke_reason ? " · " + esc(m.revoke_reason) : "") + "</dd>" : "") +
+        '<dt>Mandate</dt><dd class="mono">' + esc(M.id) + "</dd></dl>";
+      const rows = led.records.map((r) => {
+        const rec = r.record || {}, reply = rec.kind === "confirm_reply";
+        const what = reply ? "you confirmed" : act(rec.action && rec.action.type);
+        const who = reply ? "you" : ((rec.agent && rec.agent.did) || (rec.mandate && rec.mandate.agent) || "").replace(/^did:web:/, "");
+        return '<tr data-d="' + esc(r.decision) + '"><td>' + esc(when(r.at)) + "</td><td>" + esc(what) + "</td><td>" + esc(who) + "</td><td>" + esc(r.counterparty) + '</td><td class="num">' + esc(r.amount != null ? fmt(r.amount, ccy) : "") + "</td><td>" + '<span class="pill ' + ({ allow: "good", deny: "bad", confirm: "warn" }[r.decision]) + '" style="margin:0">' + esc(r.decision === "confirm" ? "asked you" : r.decision === "allow" ? "allowed" : "refused") + "</span>" + (r.reason ? " " + esc(String(r.reason).replace(/_/g, " ")) : "") + "</td></tr>";
+      }).join("");
+      box.innerHTML = kv +
+        '<div><div class="eyebrow" style="margin-bottom:6px">Ledger · ' + led.records.length + " record" + (led.records.length === 1 ? "" : "s") + "</div>" + (rows ? '<div class="row" style="margin-bottom:8px">' + [["", "All"], ["allow", "Allowed"], ["deny", "Refused"], ["confirm", "Asked you"]].map(([d, label]) => '<button class="btn small' + (d ? "" : " primary") + '" data-filter="' + d + '">' + label + " " + (d ? led.records.filter((r) => r.decision === d).length : led.records.length) + "</button>").join("") + '</div><div class="tbl"><table><thead><tr><th>When</th><th>Action</th><th>Agent</th><th>Counterparty</th><th class="num">Amount</th><th>Outcome</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : '<div class="m" style="color:var(--muted)">Nothing has been attempted under this mandate.</div>') + "</div>" +
+        '<div class="row">' + (st === "active" ? '<button class="btn danger" data-revoke="' + esc(id) + '">Revoke</button>' : "") + '<button class="btn" data-export="' + esc(id) + '">Download signed record</button><span class="err" data-err></span></div>';
+      const err = box.querySelector("[data-err]");
+      const rv = box.querySelector("[data-revoke]");
+      if (rv) rv.onclick = async () => {
+        if (!confirm("Revoke this mandate? The agent and every sub-agent it handed authority to lose it. Counterparties stop honouring it within about 30 seconds. This cannot be undone.")) return;
+        rv.disabled = true;
+        try { await api("POST", "/mandates/" + id + "/revoke", { reason: "revoked by principal" }); await load(); } catch (e) { err.textContent = e.message; rv.disabled = false; }
+      };
+      box.querySelectorAll("[data-revoke-sub]").forEach((b) => (b.onclick = async () => {
+        if (!confirm("Revoke only what was handed on to " + b.dataset.agent + "? The agent you gave the mandate to keeps it. This cannot be undone.")) return;
+        b.disabled = true;
+        try { await api("POST", "/mandates/" + b.dataset.revokeSub + "/revoke", { reason: "sub-agent revoked by principal" }); await detail(id, agents); } catch (e) { err.textContent = e.message; b.disabled = false; }
+      }));
+      box.querySelectorAll("[data-filter]").forEach((b) => (b.onclick = () => {
+        box.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("primary", x === b));
+        box.querySelectorAll("tbody tr").forEach((tr) => tr.classList.toggle("hidden", !!b.dataset.filter && tr.dataset.d !== b.dataset.filter));
+      }));
+      box.querySelector("[data-export]").onclick = async () => {
+        try {
+          const blob = new Blob([JSON.stringify(await api("GET", "/mandates/" + id + "/export"), null, 2)], { type: "application/json" });
+          const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: id + ".json" });
+          a.click(); URL.revokeObjectURL(a.href);
+        } catch (e) { err.textContent = e.message; }
+      };
+    } catch (e) { box.innerHTML = '<span class="err">' + esc(e.message) + "</span>"; }
+  }
+
+  // Confirms arrive while the page is open; pick them up without a reload, but never while a mandate is being read.
+  setInterval(() => { if (me && assertion && !document.hidden && !open.size) load().catch(() => {}); }, 15000);
+  (assertion ? load() : Promise.resolve(signIn())).catch((e) => { $("title").textContent = "Could not load your mandates."; $("stage").innerHTML = '<div class="sec"><div class="err">' + esc(e.message) + "</div></div>"; });
+})();
+</script>
+</body>
+</html>

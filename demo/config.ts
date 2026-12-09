@@ -12,4 +12,7 @@ export const keys = {
   tripwise: keyPairFromSecret("did:web:agents.tripwise.com#k1", seed(4)),
   farescout: keyPairFromSecret("did:web:farescout.ai#k1", seed(5)),
   airline: keyPairFromSecret("did:web:singaporeair.com#verifier", seed(7)),
+  hotel: keyPairFromSecret("api:booking.com#demo", seed(8)),
+  shop: keyPairFromSecret("mcp:office-supplies#k1", seed(9)),
+  assistant: keyPairFromSecret("did:web:assistant.example#k1", seed(10)),
 };

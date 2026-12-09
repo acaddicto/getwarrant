@@ -77,7 +77,7 @@ export function status(over: Partial<SignedStatus["status"]> = {}, asof = T0 + 1
 export function action(partial: Partial<Action> & { by?: KeyPair } = {}): Action {
   const by = partial.by ?? keys.farescout;
   const hash = partial.hash ?? "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce";
-  const { kid, sig } = signAction(hash, by);
+  const { kid, sig } = signAction(hash, by, partial.counterparty ?? "iata:SQ");
   const { by: _omit, ...rest } = partial;
   return { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash, kid, sig, ...rest };
 }

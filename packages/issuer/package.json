@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "check": "cd supabase/functions/warrant && npx -y deno@2.1.4 check --config deno.local.json index.ts",
-    "e2e": "tsx scripts/e2e.ts"
+    "e2e": "tsx scripts/e2e.ts",
+    "site": "tsx scripts/export-consent.ts",
+    "deploy": "sh scripts/deploy.sh"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

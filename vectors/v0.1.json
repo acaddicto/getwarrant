@@ -168,7 +168,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {
@@ -199,7 +199,7 @@
         "counterparty": "api:booking.com",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:agents.tripwise.com#k1",
-        "sig": "e7cGi5lnZ-kHHk3C2l7XTAWxRldj3iE6wZYvq8dvphEkHPSpFUajRaLgd1UBoRDfnqSNOdOGy0X5_OmJs4nJDA"
+        "sig": "VGpJVqNeFJxsq19zXTMm_ZrddCoA5fPG45U8ygWt5PyRYvjzvj2jOJGjnAA_hzHv-2_JvIR2kBXV6jZBFDXmDA"
       },
       "status": {
         "status": {
@@ -231,7 +231,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {
@@ -262,7 +262,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:agents.tripwise.com#k1",
-        "sig": "e7cGi5lnZ-kHHk3C2l7XTAWxRldj3iE6wZYvq8dvphEkHPSpFUajRaLgd1UBoRDfnqSNOdOGy0X5_OmJs4nJDA"
+        "sig": "kD0MuH-FhpWDsYJDS7FYyNE8gxMQ49eDaYsYfKEwSbK932HSN2z4G-l3cJ0-WBtUMc50579Qb9LNcKewcjwzDw"
       },
       "status": {
         "status": {
@@ -294,7 +294,39 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:rogue.example#k1",
-        "sig": "B7FihENAKvSXZdFg28IhiPMNRktIvOCKxZmicDKVVZKyD4cur1V8V0E--nuC5bXHfSKrqstFVI5LGvLSj80pCQ"
+        "sig": "l6_V1hyztYlAEoCZCivrHssTXiFkJU4rcFunB-s--SYUAdRSEiCxvTnQ5sTVv3UXtXROwaFBT9qhndPEKwcjCQ"
+      },
+      "status": {
+        "status": {
+          "id": "wrt_01JBQ8Z7K4TRPWSE0000000000",
+          "status": "active",
+          "spent": 0,
+          "asof": 1793613120,
+          "ttl": 30
+        },
+        "kid": "did:web:warrant.example#k1",
+        "sig": "twAfQBbtkNu_6nXzojJag6mPMT_OHrca4WVwqRasz7YZPybxBIIR2QFE3XrLPY0mOjikjH7UKmZWfCBQvRPtCg"
+      },
+      "expect": {
+        "decision": "deny",
+        "reason": "bad_signature",
+        "failed_step": 1
+      }
+    },
+    {
+      "name": "deny_bad_signature_signed_for_other_counterparty",
+      "chain": [
+        "wrt_01JBQ8Z7K4TRPWSE0000000000",
+        "wrt_01JBQ9F3M2FARESCT000000000"
+      ],
+      "action": {
+        "type": "travel:book_flight",
+        "amount": 47800,
+        "ccy": "USD",
+        "counterparty": "iata:SQ",
+        "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+        "kid": "did:web:farescout.ai#k1",
+        "sig": "DhiWOTEeCLvlMucTL9-O5nygdJYf4Jv0ZTrdDgJxmXIJe10R15O9qRfW0T7iD5T4gYXMMw4VXfzfhkztyolnBw"
       },
       "status": {
         "status": {
@@ -326,7 +358,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {
@@ -359,7 +391,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {
@@ -388,7 +420,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:agents.tripwise.com#k1",
-        "sig": "e7cGi5lnZ-kHHk3C2l7XTAWxRldj3iE6wZYvq8dvphEkHPSpFUajRaLgd1UBoRDfnqSNOdOGy0X5_OmJs4nJDA"
+        "sig": "kD0MuH-FhpWDsYJDS7FYyNE8gxMQ49eDaYsYfKEwSbK932HSN2z4G-l3cJ0-WBtUMc50579Qb9LNcKewcjwzDw"
       },
       "status": {
         "status": {
@@ -420,7 +452,7 @@
         "counterparty": "api:booking.com",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "z5Lda595MUw5FU_407q0p-p24oG2WEi3SbGATmWLeDUO_8nVyuGgo4yPSpy7k0sE8w3r7YxGdiUSeuyGhlruAA"
       },
       "status": {
         "status": {
@@ -452,7 +484,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {
@@ -484,7 +516,7 @@
         "counterparty": "iata:SQ",
         "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
         "kid": "did:web:farescout.ai#k1",
-        "sig": "lwelLLrKffKzzt4o7NDhwsw_-UHcN58H0NIH5Jdw4IfIOpcZDm7pazFBq2j40X6tyJ4uoxqUZnsaGsjSSoWoAg"
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
       },
       "status": {
         "status": {

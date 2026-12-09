@@ -12,6 +12,7 @@ let revoked = false;
 const confirms = new Map<string, "allow" | "confirm" | "deny">();
 
 // A fake issuer: just enough routes for the verifier path.
+let registrations = 0;
 const fakeFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
   const p = url.pathname;
@@ -23,8 +24,10 @@ const fakeFetch: typeof fetch = async (input, init) => {
     const k = Object.values(keys).find((k) => k.kid.startsWith(did + "#"));
     return k ? j(200, { did, keys: [{ kid: k.kid, public_key: b64url(k.publicKey) }] }) : j(404, { error: "not_found" });
   }
+  if (p.endsWith("/counterparties")) { registrations++; return j(201, { ...JSON.parse(String(init?.body)), verified: false }); }
   if (p.includes("/l/")) {
     const rec = JSON.parse(String(init?.body)) as LedgerRecord;
+    if (rec.decision === "allow" && ledger.some((r) => r.decision === "allow" && r.action.hash === rec.action.hash)) return j(409, { error: "replayed", message: "already recorded" });
     const prev = ledger.length ? recordHash(ledger[ledger.length - 1]) : null;
     if (rec.prev !== prev) return j(409, { error: "prev_mismatch", message: `expected prev ${prev}` });
     ledger.push(rec);
@@ -62,29 +65,45 @@ describe("express middleware", () => {
   });
   it("allows an in-scope booking and posts a ledger record", async () => {
     const body = { flight: "SQ529", amount: 47800, ccy: "USD" };
-    const r = await post("/book", body, farescoutAgent.headers([tripwise, farescout], body));
+    const r = await post("/book", body, farescoutAgent.headers([tripwise, farescout], body, "iata:SQ"));
     expect(r.status).toBe(200);
     expect(r.headers.get("warrant-decision")).toBe("allow");
     expect(ledger.length).toBe(1);
     expect(ledger[0].counterparty).toBe("iata:SQ");
+    expect(registrations).toBe(1);
+  });
+  it("403 bad_signature when the action was signed for another counterparty", async () => {
+    const body = { flight: "SQ529", amount: 100, ccy: "USD", seat: "14C" };
+    const r = await post("/book", body, farescoutAgent.headers([tripwise, farescout], body, "iata:QF"));
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toBe("bad_signature");
+  });
+  it("403 replayed when the same signed action is sent again", async () => {
+    const body = { flight: "SQ529", amount: 100, ccy: "USD", seat: "12A" };
+    const headers = farescoutAgent.headers([tripwise, farescout], body, "iata:SQ");
+    expect((await post("/book", body, headers)).status).toBe(200);
+    const r = await post("/book", body, headers);
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toBe("replayed");
+    expect(ledger.length).toBe(2);
   });
   it("403 out_of_scope when the sub-agent books a hotel", async () => {
     const body = { hotel: "Jen", amount: 20000, ccy: "USD" };
-    const r = await post("/hold", body, farescoutAgent.headers([tripwise, farescout], body));
+    const r = await post("/hold", body, farescoutAgent.headers([tripwise, farescout], body, "iata:SQ"));
     expect(r.status).toBe(403);
     expect((await r.json()).error).toBe("out_of_scope");
     expect(ledger.at(-1)?.decision).toBe("deny");
   });
   it("403 bad_signature when the body is altered after signing", async () => {
     const body = { flight: "SQ529", amount: 47800, ccy: "USD" };
-    const h = farescoutAgent.headers([tripwise, farescout], body);
+    const h = farescoutAgent.headers([tripwise, farescout], body, "iata:SQ");
     const r = await post("/book", { ...body, amount: 1 }, h);
     expect(r.status).toBe(403);
     expect((await r.json()).error).toBe("bad_signature");
   });
   it("202 confirm above the threshold, with a confirm ref", async () => {
     const body = { hotel: "Jen", amount: 54000, ccy: "USD" };
-    const r = await post("/hold", body, tripwiseAgent.headers([tripwise], body));
+    const r = await post("/hold", body, tripwiseAgent.headers([tripwise], body, "iata:SQ"));
     expect(r.status).toBe(202);
     const j = await r.json();
     expect(j.confirm_ref).toMatch(/^cfm_/);
@@ -92,7 +111,7 @@ describe("express middleware", () => {
   it("403 revoked once the issuer says so", async () => {
     revoked = true; issuer.forgetStatus(tripwise.id);
     const body = { flight: "SQ529", amount: 100, ccy: "USD" };
-    const r = await post("/book", body, farescoutAgent.headers([tripwise, farescout], body));
+    const r = await post("/book", body, farescoutAgent.headers([tripwise, farescout], body, "iata:SQ"));
     expect((await r.json()).error).toBe("revoked");
     revoked = false; issuer.forgetStatus(tripwise.id);
   });
@@ -102,9 +121,9 @@ describe("mcp guard", () => {
   it("runs the handler on allow and throws a typed error on deny", async () => {
     const tool = guardTool(verifier, { action: "travel:book_flight", amount: (a: any) => ({ amount: a.fare, ccy: "USD" }) }, async (args) => ({ pnr: "ABC123", for: args.flight }));
     const args = { flight: "SQ529", fare: 12000 }; // 47800 already spent in the tree; 12000 keeps FareScout under its 60000 total
-    const ok = await tool({ ...args, _warrant: warrantArgs([tripwise, farescout], args, (h) => farescoutAgent.sign(h)) });
+    const ok = await tool({ ...args, _warrant: warrantArgs([tripwise, farescout], args, (h) => farescoutAgent.sign(h, "iata:SQ")) });
     expect(ok.pnr).toBe("ABC123");
     const bad = { flight: "SQ529", fare: 70000 };
-    await expect(tool({ ...bad, _warrant: warrantArgs([tripwise, farescout], bad, (h) => farescoutAgent.sign(h)) })).rejects.toMatchObject({ code: "over_limit" });
+    await expect(tool({ ...bad, _warrant: warrantArgs([tripwise, farescout], bad, (h) => farescoutAgent.sign(h, "iata:SQ")) })).rejects.toMatchObject({ code: "over_limit" });
   });
 });

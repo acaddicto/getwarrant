@@ -1,6 +1,9 @@
 import {
+  b64url,
   buildRecord,
   decodeMandate,
+  signJson,
+  unb64url,
   recordHash,
   signRecordAsVerifier,
   verifyAction,
@@ -39,6 +42,17 @@ export interface CheckResult {
   ledger?: { ref: string; seq: number; hash: string; confirm_ref?: string; poll?: string };
 }
 
+const REFUSALS: Record<string, string> = {
+  replayed: "this signed action, or its confirmation, has already been used",
+  over_limit: "another action was recorded first and the total would be exceeded",
+  revoked: "the mandate stopped being active a moment ago",
+};
+/** The issuer refused to record an allow: the verdict becomes a deny, with a failed check that says why. */
+function refused(verdict: Verdict, reason: NonNullable<Verdict["reason"]>): Verdict {
+  const step = (reason === "revoked" ? 3 : reason === "over_limit" ? 6 : 1) as Verdict["checks"][number]["step"];
+  return { ...verdict, decision: "deny", reason, checks: [...verdict.checks, { step, name: "Issuer record", ok: false, detail: REFUSALS[reason] ?? reason, reason } as Verdict["checks"][number]] };
+}
+
 /** Parses "Warrant-Mandate" header value: one or more wrt.* tokens, comma or space separated, hop 1 first. */
 export function parseChainHeader(value: string | undefined | null): Mandate[] {
   if (!value) return [];
@@ -67,6 +81,28 @@ export class Verifier {
   constructor(private readonly opts: VerifierOptions) {
     this.issuer = typeof opts.issuer === "string" ? new IssuerClient(opts.issuer) : opts.issuer;
     this.counterparty = opts.counterparty;
+  }
+
+  private registered?: Promise<unknown>;
+  /** Register this counterparty's signing key with the issuer, which only accepts ledger records signed by a registered key. Runs once. */
+  register(): Promise<unknown> {
+    return (this.registered ??= this.issuer.registerCounterparty(this.counterparty, this.opts.key.kid, b64url(this.opts.key.publicKey)).catch((e) => { this.registered = undefined; throw e; }));
+  }
+
+  /**
+   * Which page a passkey-signed mandate must have been signed on. The issuer publishes the origins of its consent
+   * page; a signature made anywhere else is given expectations it cannot meet, so check 1 fails.
+   */
+  private async webauthnExpect(root: Mandate): Promise<{ origin?: string; rpId?: string } | undefined> {
+    const w = root.sig[0]?.webauthn;
+    const pub = (await this.issuer.discovery()).webauthn;
+    if (!w || !pub) return undefined;
+    let origin = "";
+    try { origin = String(JSON.parse(new TextDecoder().decode(unb64url(w.clientDataJSON))).origin); } catch { /* falls through to the issuer's own origin */ }
+    let host = "";
+    try { host = new URL(origin).hostname; } catch { /* not a URL */ }
+    const ok = (pub.origins ?? [pub.origin]).includes(origin) || (pub.dev_localhost === true && (host === "localhost" || host === "127.0.0.1"));
+    return ok ? { origin, rpId: host } : { origin: pub.origin, rpId: pub.rp_id };
   }
 
   /**
@@ -98,25 +134,46 @@ export class Verifier {
         issuerId: await this.issuer.issuerId(),
         minLevel: this.opts.minLevel,
         confirmedHash,
+        webauthn: await this.webauthnExpect(root),
       },
     );
-    if (confirmedHash && verdict.decision === "allow") return { verdict, chain, ledger: { ref: confirmRef!, seq: -1, hash: "", confirm_ref: confirmRef } };
+    if (confirmedHash && verdict.decision === "allow") {
+      // A confirmation is good for one action: the issuer marks it used, and refuses a second use.
+      await this.register();
+      try {
+        await this.issuer.redeemConfirm(confirmRef!, this.opts.key.kid, signJson({ redeem: confirmRef }, this.opts.key.secretKey));
+      } catch (e) {
+        if (/→ 409 replayed/.test(String(e))) return { verdict: refused(verdict, "replayed"), chain };
+        throw e;
+      }
+      return { verdict, chain, ledger: { ref: confirmRef!, seq: -1, hash: "", confirm_ref: confirmRef } };
+    }
     if (this.opts.ledger === false || ["malformed", "bad_chain", "bad_signature"].includes(verdict.reason ?? "")) return { verdict, chain };
 
+    await this.register();
     // prev = hash of the last record this verifier knows for the tree; on mismatch the issuer tells us the real head.
     const rec: LedgerRecord = signRecordAsVerifier(
       buildRecord({ verdict, chain, action, status, counterparty: this.opts.counterparty, prev: this.prevByRoot.get(root.id) ?? null }),
       this.opts.key,
     );
-    let posted;
-    try {
-      posted = await this.issuer.postLedger(root.id, rec);
-    } catch (e) {
-      const m = /expected prev (\S+)/.exec(String(e));
-      if (!m) throw e;
-      const prev = m[1] === "null" ? null : m[1];
-      const retry = signRecordAsVerifier({ ...rec, prev }, this.opts.key);
-      posted = await this.issuer.postLedger(root.id, retry);
+    // The issuer has the last word on an allow: it records under a lock on the tree, so if another counterparty's
+    // action filled the total first, or the mandate was revoked a moment ago, it refuses the record and this is a deny.
+    let posted, attempt: LedgerRecord = rec;
+    for (let i = 0; ; i++) {
+      try {
+        posted = await this.issuer.postLedger(root.id, attempt);
+        break;
+      } catch (e) {
+        const msg = String(e);
+        const hit = /→ 409 (over_limit|revoked|replayed)/.exec(msg);
+        if (hit) {
+          this.issuer.forgetStatus(root.id);
+          return { verdict: refused(verdict, hit[1] as NonNullable<Verdict["reason"]>), chain };
+        }
+        const m = /expected prev (\S+)/.exec(msg);
+        if (!m || i >= 3) throw e;
+        attempt = signRecordAsVerifier({ ...rec, prev: m[1] === "null" ? null : m[1] }, this.opts.key);
+      }
     }
     this.prevByRoot.set(root.id, posted.hash);
     if (verdict.decision === "allow" && action.amount) this.issuer.forgetStatus(root.id); // spend changed

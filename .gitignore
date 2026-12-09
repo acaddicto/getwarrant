@@ -3,3 +3,11 @@ dist/
 *.log
 .DS_Store
 
+.wrangler/
+.venv/
+__pycache__/
+build/
+*.egg-info/
+_shared/
+*.pinned
+.temp/

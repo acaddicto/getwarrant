@@ -21,13 +21,13 @@ principal.kid = "key:" + b64url(principal.publicKey);
 const tripwise = keyPairFromSecret("did:web:agents.tripwise.com#k1", seed(4));
 const farescout = keyPairFromSecret("did:web:farescout.ai#k1", seed(5));
 const airline = keyPairFromSecret("did:web:singaporeair.com#verifier", seed(7));
-const hotel = keyPairFromSecret("did:web:booking.com#verifier", seed(8));
+const hotel = keyPairFromSecret("api:booking.com#demo", seed(8));
 
 let step = 0;
 const log = (m: string) => console.log(`${String(++step).padStart(2)}. ${m}`);
 const assert = (c: unknown, m: string) => { if (!c) throw new Error("ASSERT " + m); };
-async function api(method: string, path: string, body?: unknown, auth?: string) {
-  const res = await fetch(BASE + path, { method, headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function api(method: string, path: string, body?: unknown, auth?: string, extra: Record<string, string> = {}) {
+  const res = await fetch(BASE + path, { method, headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(j)}`);
   return j;
@@ -43,6 +43,12 @@ assert(roots.roots.some((r: any) => r.id === "demo-wallet" && r.public_key === b
 // Agents register their keys (stand-in for DID resolution).
 for (const k of [tripwise, farescout]) await api("POST", "/agents", { did: k.kid.split("#")[0], kid: k.kid, public_key: b64url(k.publicKey), operator: k === tripwise ? "Tripwise Inc." : "FareScout" });
 log("agent keys registered");
+// Counterparties register the keys they sign ledger records with.
+await api("POST", "/counterparties", { id: "iata:SQ", kid: airline.kid, public_key: b64url(airline.publicKey) });
+await api("POST", "/counterparties", { id: "api:booking.com", kid: hotel.kid, public_key: b64url(hotel.publicKey) });
+const impostor = keyPairFromSecret("did:web:evil.example#k", seed(66));
+await api("POST", "/counterparties", { id: "iata:SQ", kid: impostor.kid, public_key: b64url(impostor.publicKey) }).then(() => assert(false, "second key for iata:SQ accepted"), (e) => assert(/id_taken/.test(String(e)), "a taken counterparty name is refused"));
+log("counterparty keys registered; a second claim on iata:SQ refused");
 
 // Tripwise asks for a mandate.
 const draft = {
@@ -67,7 +73,10 @@ const approved = await api("POST", `/requests/${reqRes.request_id}/approve`, { s
 const mandate: Mandate = decodeMandate(approved.token);
 log(`mandate ${mandate.id} issued · sig by ${mandate.sig.map((s) => s.by).join(", ")}`);
 assert(verifyJson(mandate.sig[1].value, { ...mandate, sig: [mandate.sig[0]] }, issuerPk), "issuer co-signature verifies against the published key");
-const polled = await api("GET", `/requests/${reqRes.request_id}/token`);
+await api("GET", `/requests/${reqRes.request_id}/token`).then(() => assert(false, "unsigned poll accepted"), (e) => assert(/agent_required/.test(String(e)), "unsigned token poll refused"));
+const pollAs = (k: typeof tripwise) => { const at = now(); return { "warrant-agent": `${k.kid}:${at}:${signJson({ poll: reqRes.request_id, at }, k.secretKey)}` }; };
+await api("GET", `/requests/${reqRes.request_id}/token`, undefined, undefined, pollAs(farescout)).then(() => assert(false, "another agent collected the token"), (e) => assert(/forbidden/.test(String(e)), "another agent cannot collect the token"));
+const polled = await api("GET", `/requests/${reqRes.request_id}/token`, undefined, undefined, pollAs(tripwise));
 assert(polled.token === approved.token, "agent can collect the token by polling");
 
 // Tripwise delegates flight booking to FareScout and registers the sub-mandate.
@@ -85,33 +94,49 @@ const ctx = { now: now(), keys, trustedRoots: { "demo-wallet": { publicKey: root
 const status1: SignedStatus = await api("GET", `/r/${sub.id}`);
 assert(status1.status.id === mandate.id && status1.status.status === "active", "status keyed by tree root, active");
 const flightHash = sha256Hex(canonicalize({ flight: "SQ529", date: "2026-11-14", fare: 47800 }));
-const flight: Action = { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash: flightHash, ...signAction(flightHash, farescout) };
+const flight: Action = { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash: flightHash, ...signAction(flightHash, farescout, "iata:SQ") };
 const v1 = verifyAction({ chain: [mandate, sub], action: flight, status: status1 }, { ...ctx, now: now() });
 assert(v1.decision === "allow", "flight allowed: " + JSON.stringify(v1.checks.at(-1)));
 const r1 = signRecordAsVerifier(buildRecord({ verdict: v1, chain: [mandate, sub], action: flight, status: status1, counterparty: "iata:SQ", prev: null }), airline);
 const l1 = await api("POST", `/l/${mandate.id}`, r1);
 log(`ledger seq ${l1.seq} · allow · issuer countersigned`);
+// The counterparty (or anyone who saw the signed action) cannot have it recorded a second time.
+const again = signRecordAsVerifier({ ...buildRecord({ verdict: v1, chain: [mandate, sub], action: flight, status: status1, counterparty: "iata:SQ", prev: l1.hash }) }, airline);
+await api("POST", `/l/${mandate.id}`, again).then(() => assert(false, "replayed action recorded"), (e) => assert(/replayed/.test(String(e)), "replay refused: " + e));
+// A record signed by a key that is not the counterparty's is refused.
+const forged = signRecordAsVerifier(buildRecord({ verdict: { ...v1, decision: "deny", reason: "out_of_scope" }, chain: [mandate, sub], action: flight, status: status1, counterparty: "iata:SQ", prev: l1.hash }), impostor);
+await api("POST", `/l/${mandate.id}`, forged).then(() => assert(false, "impostor record accepted"), (e) => assert(/counterparty_unknown/.test(String(e)), "impostor refused: " + e));
+log("replayed action refused · record from an unregistered key refused");
 const status2: SignedStatus = await api("GET", `/r/${mandate.id}`);
 assert(status2.status.spent === 47800, "spent bumped to 47800, got " + status2.status.spent);
 
 // Hotel: $540 hold trips the confirm threshold.
 const hotelHash = sha256Hex(canonicalize({ hotel: "Hotel Jen Orchardgateway", nights: 4, total: 54000 }));
-const hold: Action = { type: "travel:book_hotel", amount: 54000, ccy: "USD", counterparty: "api:booking.com", hash: hotelHash, ...signAction(hotelHash, tripwise) };
+const hold: Action = { type: "travel:book_hotel", amount: 54000, ccy: "USD", counterparty: "api:booking.com", hash: hotelHash, ...signAction(hotelHash, tripwise, "api:booking.com") };
 const v2 = verifyAction({ chain: [mandate], action: hold, status: status2 }, { ...ctx, now: now() });
 assert(v2.decision === "confirm", "hotel hold needs confirm");
 // prev must be the issuer-countersigned hash of record 1.
 const r2 = signRecordAsVerifier(buildRecord({ verdict: v2, chain: [mandate], action: hold, status: status2, counterparty: "api:booking.com", prev: l1.hash }), hotel);
+// The airline saw nothing of this action, but suppose it got hold of it: it cannot record it under its own name,
+// because the agent signed it for api:booking.com.
+const stolen = signRecordAsVerifier(buildRecord({ verdict: { ...v2, decision: "allow" }, chain: [mandate], action: { ...hold, type: "travel:book_flight", counterparty: "iata:SQ" }, status: status2, counterparty: "iata:SQ", prev: l1.hash }), airline);
+await api("POST", `/l/${mandate.id}`, stolen).then(() => assert(false, "action recorded at a counterparty it was not signed for"), (e) => assert(/bad_signature/.test(String(e)), "wrong counterparty refused: " + e));
+assert(verifyAction({ chain: [mandate], action: { ...hold, counterparty: "iata:SQ" }, status: status2 }, { ...ctx, now: now() }).reason === "bad_signature", "local verifier refuses an action signed for another counterparty");
+log("an action signed for booking.com is refused at the airline, by the issuer and by a local verifier");
 const l2 = await api("POST", `/l/${mandate.id}`, r2);
 log(`ledger seq ${l2.seq} · confirm ${l2.confirm_ref} · polling ${l2.poll}`);
 let c = await api("GET", `/confirm/${l2.confirm_ref}`);
 assert(c.decision === "confirm" && c.state === "pending", "confirm pending");
 // Wrong prev is rejected.
-await api("POST", `/l/${mandate.id}`, { ...r2, ref: "led_" + r2.ref.slice(4, 8) + "X".repeat(22), prev: null }).then(() => assert(false, "bad prev accepted"), (e) => assert(/prev_mismatch|malformed|duplicate/.test(String(e)), "bad prev refused"));
+await api("POST", `/l/${mandate.id}`, { ...r2, ref: "led_" + r2.ref.slice(4, 8) + "X".repeat(22), prev: null }).then(() => assert(false, "bad prev accepted"), (e) => assert(/prev_mismatch|malformed|duplicate|bad_signature|replayed/.test(String(e)), "altered record refused"));
 // Principal approves.
 const replyBody = { confirm: l2.confirm_ref, mandate: mandate.id, action_hash: hotelHash, amount: 54000, reply: "allow" };
 await api("POST", `/confirm/${l2.confirm_ref}/reply`, { reply: "allow", sig: signJson(replyBody, principal.secretKey) }, AUTH);
 c = await api("GET", `/confirm/${l2.confirm_ref}`);
 assert(c.decision === "allow", "confirm resolved to allow");
+// The confirmation can be used for one action only.
+await api("POST", `/confirm/${l2.confirm_ref}/redeem`, { kid: hotel.kid, sig: signJson({ redeem: l2.confirm_ref }, hotel.secretKey) });
+await api("POST", `/confirm/${l2.confirm_ref}/redeem`, { kid: hotel.kid, sig: signJson({ redeem: l2.confirm_ref }, hotel.secretKey) }).then(() => assert(false, "confirmation used twice"), (e) => assert(/replayed/.test(String(e)), "second use refused"));
 const status3: SignedStatus = await api("GET", `/r/${mandate.id}`);
 assert(status3.status.spent === 47800 + 54000, "spent includes the confirmed hold, got " + status3.status.spent);
 log(`principal confirmed · spent now ${status3.status.spent}`);

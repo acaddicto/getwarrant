@@ -1,10 +1,11 @@
 /** Starts the airline and the hotel, runs the agent, shuts everything down. */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { AIRLINE_PORT, HOTEL_PORT } from "./config.ts";
 
 const procs = [
   spawn("npx", ["tsx", "airline.ts"], { stdio: ["ignore", "inherit", "inherit"] }),
-  spawn("python3", ["-m", "uvicorn", "hotel:app", "--port", String(HOTEL_PORT), "--log-level", "warning"], { stdio: ["ignore", "inherit", "inherit"] }),
+  spawn(existsSync(".venv/bin/python") ? ".venv/bin/python" : "python3", ["-m", "uvicorn", "hotel:app", "--port", String(HOTEL_PORT), "--log-level", "warning"], { stdio: ["ignore", "inherit", "inherit"] }),
 ];
 const up = async (url: string) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) return; } catch {} await new Promise((r) => setTimeout(r, 500)); } throw new Error("service did not start: " + url); };
 try {

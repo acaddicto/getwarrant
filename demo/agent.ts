@@ -66,27 +66,27 @@ say("tripwise", `delegated flights to FareScout → ${sub.mandate.id} (book_flig
 // FareScout books with the airline (Express middleware, local verifier).
 const flights = (await (await fetch(`${airline}/flights`)).json()).flights;
 const out = flights[0];
-let body = { flight: out.no, amount: out.fare, ccy: "USD" };
-let r = await fetch(`${airline}/book`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body) }, body: JSON.stringify(body) });
+let body: Record<string, unknown> = { flight: out.no, amount: out.fare, ccy: "USD" };
+let r = await fetch(`${airline}/book`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body, "iata:SQ") }, body: JSON.stringify(body) });
 let j = await r.json();
 say("farescout", `POST /book ${out.no} $${out.fare / 100} → ${r.status} ${r.ok ? `PNR ${j.pnr} · hop ${j.hop} · ledger ${j.ledger}` : `${j.error}: ${j.message}`}`);
 
 // FareScout oversteps: tries a hotel. Denied at the hotel API, out of scope for the sub-mandate.
 body = { hotel: "Hotel G Singapore", amount: 38000, ccy: "USD" };
-r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body) }, body: JSON.stringify(body) });
+r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body, "api:booking.com") }, body: JSON.stringify(body) });
 j = await r.json();
 say("farescout", `POST /hold (hotel) → ${r.status} ${j.detail?.error ?? j.error}: ${j.detail?.message ?? j.message ?? ""}`);
 
 // Tripwise holds the hotel itself: $540 is above the $500 confirm threshold → 202, principal answers, retry succeeds.
 body = { hotel: "Hotel Jen Orchardgateway", amount: 54000, ccy: "USD" };
-r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", ...tripwise.headers([got.token], body) }, body: JSON.stringify(body) });
+r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", ...tripwise.headers([got.token], body, "api:booking.com") }, body: JSON.stringify(body) });
 j = await r.json();
 say("tripwise", `POST /hold $540 → ${r.status} ${j.detail?.error ?? j.error ?? ""} ${j.detail?.confirm_ref ?? ""}`);
 if (r.status === 202) {
   const ref = j.detail?.confirm_ref ?? j.confirm_ref;
   await principal.confirm(ref, got.mandate.id, "allow");
   say("principal", `confirmed ${ref}`);
-  r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", "warrant-confirm": ref, ...tripwise.headers([got.token], body) }, body: JSON.stringify(body) });
+  r = await fetch(`${hotel}/hold`, { method: "POST", headers: { "content-type": "application/json", "warrant-confirm": ref, ...tripwise.headers([got.token], body, "api:booking.com") }, body: JSON.stringify(body) });
   j = await r.json();
   say("tripwise", `POST /hold again with Warrant-Confirm → ${r.status} ${r.ok ? `held ${j.held} · hop ${j.hop}` : `${j.detail?.error}: ${j.detail?.message}`}`);
 }
@@ -101,7 +101,7 @@ const rev = await principal.revoke(got.mandate.id);
 say("principal", `revoked ${rev.revoked.length} mandates`);
 say("airline", "its cached status is good for up to 30s (the issuer's ttl); waiting it out…");
 await new Promise((res) => setTimeout(res, 27_000));
-r = await fetch(`${airline}/book`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body) }, body: JSON.stringify(body) });
+r = await fetch(`${airline}/book`, { method: "POST", headers: { "content-type": "application/json", ...farescout.headers([got.token, sub.token], body, "iata:SQ") }, body: JSON.stringify(body) });
 say("farescout", `POST /book after revocation → ${r.status} ${(await r.json()).error}`);
 
 const status = await (await fetch(`${ISSUER}/r/${got.mandate.id}`)).json();

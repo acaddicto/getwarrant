@@ -7,7 +7,10 @@ from fastapi import Depends, FastAPI
 from warrant_fastapi import WarrantVerifier, WarrantResult
 
 app = FastAPI()
-warrant = WarrantVerifier("https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant", counterparty="api:booking.com")
+# key_seed: this service's 32-byte Ed25519 private seed, from your secret store. It signs every call to the issuer,
+# so nobody else can record actions in your name. Needs: pip install "warrant-fastapi[signing]"
+warrant = WarrantVerifier("https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant", counterparty="api:booking.com",
+                          key_id="api:booking.com#k1", key_seed=SEED)
 
 @app.post("/hold")
 async def hold(body: dict, w: WarrantResult = Depends(warrant.require("travel:book_hotel"))):

@@ -1,5 +1,5 @@
 import { actionMatches, checkAttenuation, effective, patternCovers } from "./attenuate.ts";
-import { utf8 } from "./canon.ts";
+import { canonicalize, utf8 } from "./canon.ts";
 import { sign, verify as verifySig, type KeyPair } from "./crypto.ts";
 import { firstBadSignature, parseRootAssertion, signingPayload, validateShape } from "./mandate.ts";
 import { verifyStatusSignature } from "./status.ts";
@@ -65,9 +65,18 @@ export function parseRate(rate: string): { count: number; windowS: number } | nu
   return { count: Number(m[1]), windowS: Number(m[2]) * unit };
 }
 
-/** Acting agent signs an action hash. */
-export function signAction(hash: string, agentKey: KeyPair): { kid: string; sig: string } {
-  return { kid: agentKey.kid, sig: sign(utf8(hash), agentKey.secretKey) };
+/**
+ * What the acting agent signs for an action: the action hash together with the counterparty it is addressed to.
+ * Binding the counterparty means a signed action is good at one counterparty only; another party that sees it
+ * cannot have it verified or recorded under its own name.
+ */
+export function actionSigningInput(hash: string, counterparty: string): Uint8Array {
+  return utf8(canonicalize({ counterparty, hash }));
+}
+
+/** Acting agent signs an action hash for one counterparty. */
+export function signAction(hash: string, agentKey: KeyPair, counterparty: string): { kid: string; sig: string } {
+  return { kid: agentKey.kid, sig: sign(actionSigningInput(hash, counterparty), agentKey.secretKey) };
 }
 
 /**
@@ -117,7 +126,8 @@ export function verifyAction(input: VerifyInput, ctx: VerifyContext): Verdict {
   // The action itself must be signed by the acting agent.
   if (!action.kid.startsWith(acting.agent.did + "#")) return fail(1, "Signature chain", `action signed by ${action.kid}, not by ${acting.agent.did}`, "bad_signature");
   const actingPk = ctx.keys(action.kid);
-  if (!actingPk || !verifySig(action.sig, utf8(action.hash), actingPk)) return fail(1, "Signature chain", "action signature does not verify", "bad_signature");
+  if (!actingPk || typeof action.counterparty !== "string" || !verifySig(action.sig, actionSigningInput(action.hash, action.counterparty), actingPk))
+    return fail(1, "Signature chain", "action signature does not verify for this action and counterparty", "bad_signature");
   pass(1, "Signature chain", chain.map((m, i) => `hop ${i + 1} ${m.agent.did}`).join(" → "));
 
   // ---- 2. Principal assertion -------------------------------------------

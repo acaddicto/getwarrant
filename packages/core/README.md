@@ -11,7 +11,7 @@ Pure TypeScript. Ed25519 via `@noble/ed25519`. No I/O: fetching status, resolvin
 | `issueMandate(draft, { issuerBase, principalKey, issuerKey })` | issuer | Builds a hop-1 mandate, validates shape, signs as principal then issuer |
 | `delegate(parent, { agentKey, child })` | agent | Issues a sub-mandate; throws `widened` if the child is broader on any axis |
 | `verifyAction({ chain, action, status }, ctx)` | counterparty | The seven ordered checks; returns `allow`, `confirm` or `deny` with a reason and per-check detail |
-| `signAction(hash, agentKey)` | agent | Signs the action hash the counterparty will verify |
+| `signAction(hash, agentKey, counterparty)` | agent | Signs the action hash for the one counterparty that will verify it |
 | `issueStatus(status, issuerKey)` / `verifyStatusSignature` | issuer / counterparty | Signed status responses for the revocation endpoint |
 | `checkAttenuation(parent, child)` / `effective(chain)` | any | The attenuation table and the chain intersection |
 | `buildRecord`, `signRecordAsVerifier`, `signRecordAsIssuer`, `verifyLedger` | counterparty / issuer | Hash-chained ledger records |

@@ -42,8 +42,8 @@ export class AgentClient {
   private runtime?: string;
   private operator?: string;
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await this.fetchImpl(this.base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  private async call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    const res = await this.fetchImpl(this.base + path, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${j.error ?? ""}: ${j.message ?? ""}`);
     return j as T;
@@ -64,7 +64,10 @@ export class AgentClient {
   async awaitMandate(requestId: string, opts: { intervalMs?: number; timeoutMs?: number } = {}): Promise<{ mandate: Mandate; token: string } | null> {
     const deadline = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
     while (Date.now() < deadline) {
-      const r = await this.call<{ state: string; token?: string }>("GET", `/requests/${requestId}/token`);
+      // The issuer hands the token only to the agent that asked: the poll is signed with the agent's key.
+      const at = Math.floor(Date.now() / 1000);
+      const proof = `${this.key.kid}:${at}:${signJson({ poll: requestId, at }, this.key.secretKey)}`;
+      const r = await this.call<{ state: string; token?: string }>("GET", `/requests/${requestId}/token`, undefined, { "warrant-agent": proof });
       if (r.state === "approved" && r.token) return { mandate: decodeMandate(r.token), token: r.token };
       if (r.state === "declined" || r.state === "expired") return null;
       await new Promise((res) => setTimeout(res, opts.intervalMs ?? 1500));
@@ -80,16 +83,22 @@ export class AgentClient {
     return { mandate: sub, token };
   }
 
-  /** Headers for an HTTP action: the chain and a signature over the hash of `description` (what the counterparty will hash too). */
-  headers(chain: (Mandate | string)[], description: unknown): Record<string, string> {
+  /**
+   * Headers for an HTTP action: the chain and a signature over the hash of `description` (what the counterparty will hash too)
+   * and `counterparty`, the identifier of the service being called (as it appears in scope.counterparties, e.g. "iata:SQ").
+   * The signature is only good at that counterparty.
+   * A mandate records each signed action once, so to repeat an identical action put something that differs in the
+   * description (an idempotency key); a second use of the same signature is refused as `replayed`.
+   */
+  headers(chain: (Mandate | string)[], description: unknown, counterparty: string): Record<string, string> {
     const hash = hashJson(description);
-    const { kid, sig } = signAction(hash, this.key);
+    const { kid, sig } = signAction(hash, this.key, counterparty);
     return { "warrant-mandate": chain.map((c) => (typeof c === "string" ? c : encodeMandate(c))).join(","), "warrant-action-signature": `${kid}:${sig}` };
   }
 
-  /** Sign an arbitrary action hash. */
-  sign(hash: string): { kid: string; sig: string } {
-    return signAction(hash, this.key);
+  /** Sign an arbitrary action hash for one counterparty. */
+  sign(hash: string, counterparty: string): { kid: string; sig: string } {
+    return signAction(hash, this.key, counterparty);
   }
 
   /** Resign authority: revoke a mandate this agent holds or issued (cascades). */

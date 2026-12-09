@@ -1,11 +1,13 @@
-// The consent page, served at GET /consent/:request_id. One file, no build step.
-// Flow: load request → sign in (root assertion) → have or create a passkey → adjust terms → approve with passkey → done.
+// The consent and confirm page: one file, no build step. scripts/export-consent.ts writes it to web/consent.html.
+// Consent: load request → sign in (root assertion) → have or create a passkey → adjust terms → approve with passkey.
+// Confirm: load the pending confirm → sign in → allow or deny with the passkey that signed the mandate.
 export const CONSENT_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Warrant · Consent</title>
+<meta name="warrant-issuer" content="">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 :root{--bg:#F5F6F9;--surface:#fff;--sunk:#EDEFF4;--line:#D9DDE6;--line-strong:#B9BFCC;--fg:#151A23;--muted:#5B6474;--faint:#8A92A3;--accent:#1F3FBF;--accent-fg:#fff;--accent-soft:#E6EAFB;--good:#1C7A4C;--good-soft:#E2F3EA;--warn:#A8601A;--warn-soft:#FBEFDF;--bad:#B52F2C;--bad-soft:#FBE6E5;--sans:"IBM Plex Sans",system-ui,sans-serif;--serif:"IBM Plex Serif",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
@@ -70,10 +72,16 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
   const fmt = (minor, ccy) => (ccy ? new Intl.NumberFormat(undefined, { style: "currency", currency: ccy }).format(minor / 100) : String(minor));
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
   const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
-  // Served by the issuer at /consent/:id, or hosted anywhere as consent.html?issuer=<base>&request=<id>.
+  // Served by the issuer at /consent/:id, or hosted statically. A static build names its issuer in the
+  // warrant-issuer meta tag (scripts/export-consent.ts); such a page ignores ?issuer= except on localhost, so a
+  // link cannot point the production origin, and the passkeys bound to it, at somebody else's issuer.
   const Q = new URLSearchParams(location.search);
-  const BASE = (Q.get("issuer") || location.origin + location.pathname.replace(/\\/consent(\\/.*)?$/, "")).replace(/\\/$/, "");
+  const PINNED = document.querySelector('meta[name="warrant-issuer"]').content;
+  const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const BASE = ((!PINNED || LOCAL ? Q.get("issuer") : "") || PINNED || location.origin + location.pathname.replace(/\\/consent(\\/.*)?$/, "")).replace(/\\/$/, "");
   const REQ = Q.get("request") || location.pathname.split("/consent/")[1]?.split(/[/?#]/)[0];
+  // The same page answers a confirm: /confirm/<ref> (or ?confirm=<ref>), opened when an action trips the principal's threshold.
+  const CFM = Q.get("confirm") || location.pathname.split("/confirm/")[1]?.split(/[/?#]/)[0];
   const AUTH_KEY = "warrant.assertion";
   let assertion = sessionStorage.getItem(AUTH_KEY) || "";
   const api = async (method, path, body, auth = true) => {
@@ -85,15 +93,35 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     return j;
   };
   const act = (type) => type.split(":").pop().replace(/_/g, " ");
+  // A principal may hold several passkeys (one per device). Remember the one made or last used in this browser and
+  // prefer it; a passkey registered elsewhere cannot sign here, so the pages always offer to create one on this device.
+  const PK_KEY = "warrant.passkey";
+  const remembered = () => { try { return localStorage.getItem(PK_KEY) || ""; } catch { return ""; } };
+  const remember = (id) => { try { localStorage.setItem(PK_KEY, id); } catch {} };
+  const myPasskey = () => me.passkeys.find((k) => k.credential_id === remembered()) || me.passkeys[me.passkeys.length - 1];
+  async function createPasskey() {
+    const { publicKey } = await api("POST", "/passkeys/options");
+    publicKey.challenge = unb64u(publicKey.challenge); publicKey.user.id = unb64u(publicKey.user.id);
+    publicKey.excludeCredentials = (publicKey.excludeCredentials || []).map((c) => ({ ...c, id: unb64u(c.id) }));
+    const cred = await navigator.credentials.create({ publicKey });
+    const resp = cred.response;
+    const spki = resp.getPublicKey && resp.getPublicKey();
+    if (!spki) throw new Error("This browser does not expose the credential public key (getPublicKey). Try a current Chrome, Safari or Firefox.");
+    await api("POST", "/passkeys", { credential_id: cred.id, client_data_json: b64u(resp.clientDataJSON), public_key_spki: b64u(spki), public_key_alg: resp.getPublicKeyAlgorithm(), label: navigator.platform || null });
+    remember(cred.id);
+  }
+  const describe = (k) => "the passkey created " + new Date(k.created_at).toLocaleDateString() + (k.label ? " on " + k.label : "");
+  const pkError = (e) => e.name === "NotAllowedError" ? "The passkey prompt was cancelled, timed out, or this device holds no passkey for you. If your passkey lives on another device, create one here." : e.name === "InvalidStateError" ? "This device already holds a passkey for you." : e.message;
   let req, me, disco;
 
   // ---- render ---------------------------------------------------------------
   function renderHead() {
-    const d = req.draft, agentName = req.agent.operator || req.agent.did;
+    // An unverified agent chose its own name and identifier; show neither as if it were established.
+    const d = req.draft, agentName = req.agent.verified ? (req.agent.operator || req.agent.verified_host) : "An unverified agent";
     $("title").innerHTML = "<em>" + esc(agentName) + "</em> is asking for authority to act on your behalf." + (d.purpose ? " <span style='color:var(--muted);font-size:17px;display:block;margin-top:6px'>" + esc(d.purpose) + "</span>" : "");
     $("parties").innerHTML =
       '<div class="party"><div class="logo agent">' + esc(agentName[0].toUpperCase()) + '</div><div><div class="name">' + esc(agentName) + '</div><div class="sub mono">' + esc(req.agent.did) + "</div><div class='sub'>" + (d.agent?.runtime ? "Runtime attested: " + esc(d.agent.runtime) : "No runtime attestation") + "</div>" +
-      '<span class="pill good">Key registered</span><span class="pill neutral">' + req.agent.mandates_issued + " mandate" + (req.agent.mandates_issued === 1 ? "" : "s") + " issued</span></div></div>" +
+      (req.agent.verified ? '<span class="pill good">Domain verified · ' + esc(req.agent.verified_host) + "</span>" : '<span class="pill bad">Unverified agent</span>') + '<span class="pill neutral">' + req.agent.mandates_issued + " mandate" + (req.agent.mandates_issued === 1 ? "" : "s") + " issued</span></div></div>" +
       '<div class="party"><div class="logo">' + (me ? esc(me.sub.replace(/^pw_demo_/, "")[0].toUpperCase()) : "?") + '</div><div><div class="name">You</div><div class="sub">' + (me ? "Signed in through <b>" + esc(me.root) + "</b> · assurance " + esc(me.level) + "<br>Signing key: " + (me.passkeys.length ? "passkey on this device" : "no passkey yet") : "Not signed in") + '</div><span class="pill accent">Principal</span></div></div>';
     $("who").textContent = me ? me.sub.replace(/^pw_demo_/, "") + " · " + me.root : "";
   }
@@ -113,17 +141,8 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       '<div class="row"><button class="btn primary" id="pkBtn">Create passkey</button><button class="btn ghost small" id="signOut">Not you? Sign out</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>");
     $("signOut").onclick = signOut;
     $("pkBtn").onclick = async () => {
-      try {
-        const { publicKey } = await api("POST", "/passkeys/options");
-        publicKey.challenge = unb64u(publicKey.challenge); publicKey.user.id = unb64u(publicKey.user.id);
-        publicKey.excludeCredentials = (publicKey.excludeCredentials || []).map((c) => ({ ...c, id: unb64u(c.id) }));
-        const cred = await navigator.credentials.create({ publicKey });
-        const resp = cred.response;
-        const spki = resp.getPublicKey && resp.getPublicKey();
-        if (!spki) throw new Error("This browser does not expose the credential public key (getPublicKey). Try a current Chrome, Safari or Firefox.");
-        await api("POST", "/passkeys", { credential_id: cred.id, client_data_json: b64u(resp.clientDataJSON), public_key_spki: b64u(spki), public_key_alg: resp.getPublicKeyAlgorithm(), label: navigator.platform || null });
-        await boot();
-      } catch (e) { stagePasskey(e.message); }
+      try { await createPasskey(); await boot(); }
+      catch (e) { stagePasskey(pkError(e)); }
     };
   }
 
@@ -132,6 +151,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     const days = Math.max(1, Math.round(((d.exp ?? 0) - (d.nbf ?? Math.floor(Date.now() / 1000))) / 86400)) || 7;
     stage(
       '<div class="body">' +
+      (req.agent.verified ? "" : '<div class="err" style="padding:14px 0 0"><b>This agent has not proved who it is.</b> It calls itself “' + esc(req.agent.operator || "unnamed") + '” and uses the identifier ' + esc(req.agent.did) + ', but nothing confirms it controls that domain. Approve only if you started this request yourself and trust where the link came from.</div>') +
       '<div class="summary" id="summary"></div>' +
       '<div><button class="btn ghost small" id="toggle" aria-expanded="false" style="margin-left:-10px">Adjust limits and show full terms ↓</button></div>' +
       '<div class="clauses hidden" id="clauses">' +
@@ -148,7 +168,8 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       "</div></div>" +
       '<div class="foot"><div class="stamp"><span class="seal">w</span><span>Signed by your passkey · every action is signed by the acting agent and logged · revoke at any time, cascading to sub-agents</span></div>' +
       (err ? '<div class="err">' + esc(err) + "</div>" : "") +
-      '<div class="actions"><button class="btn" id="decline">Decline</button><button class="btn primary" id="approve">Approve with passkey</button></div></div>'
+      '<div class="actions"><button class="btn" id="decline">Decline</button><button class="btn primary" id="approve">Approve with passkey</button></div>' +
+      '<div class="req" style="text-align:right;padding-bottom:6px">Signing with ' + esc(describe(myPasskey())) + ' · <button class="btn ghost small" id="newPk" style="height:auto;padding:0">Passkey not on this device? Create one here</button></div></div>'
     );
     const sel = $("days"); if (sel) sel.value = String([1, 7, 30, 90].includes(days) ? days : 7);
     const read = () => {
@@ -169,17 +190,19 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     for (const id of ["total", "per_txn", "confirm_over", "days"]) { const el = $(id); if (el) el.addEventListener("input", sync); }
     $("toggle").onclick = () => { const c = $("clauses"); const open = c.classList.toggle("hidden"); $("toggle").textContent = open ? "Adjust limits and show full terms ↓" : "Hide full terms ↑"; $("toggle").setAttribute("aria-expanded", String(!open)); };
     $("decline").onclick = async () => { try { await api("POST", "/requests/" + REQ + "/decline", {}); stageDone("declined"); } catch (e) { stageTerms(e.message); } };
+    $("newPk").onclick = async () => { try { await createPasskey(); await boot(); } catch (e) { stageTerms(pkError(e)); } };
     $("approve").onclick = async () => {
       $("approve").disabled = true; $("approve").textContent = "Waiting for your passkey…";
       try {
-        const v = read(), key = me.passkeys[0].kid, t = Math.floor(Date.now() / 1000);
+        const v = read(), pk = myPasskey(), key = pk.kid, t = Math.floor(Date.now() / 1000);
         const limits = {}; for (const k of ["total", "per_txn", "confirm_over"]) if (v[k] !== undefined && L[k] !== undefined) limits[k] = Math.min(v[k], L[k]);
         const prep = await api("POST", "/requests/" + REQ + "/prepare", { key, limits, exp: t + v.days * 86400 });
         const cred = await navigator.credentials.get({ publicKey: { challenge: unb64u(prep.challenge), rpId: prep.rp_id, allowCredentials: prep.allow_credentials.map((c) => ({ ...c, id: unb64u(c.id) })), userVerification: "preferred", timeout: 120000 } });
         const r = cred.response;
         const out = await api("POST", "/requests/" + REQ + "/approve", { sig: { alg: "ES256", value: b64u(r.signature), webauthn: { authenticatorData: b64u(r.authenticatorData), clientDataJSON: b64u(r.clientDataJSON) } } });
+        remember(pk.credential_id);
         stageDone("approved", out);
-      } catch (e) { stageTerms(e.name === "NotAllowedError" ? "Passkey prompt was cancelled or timed out." : e.message); }
+      } catch (e) { stageTerms(pkError(e)); }
     };
   }
 
@@ -187,7 +210,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     if (state === "approved") {
       const m = out.mandate;
       stage('<div class="step"><div class="row"><span class="tick yes" style="width:36px;height:36px;border-radius:50%;font-size:16px">✓</span><h2>Mandate issued</h2></div>' +
-        '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by the issuer. It collects the token itself; you can close this page.</p>' +
+        '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by the issuer. It collects the token itself; you can close this page, or <a href="/account" style="color:var(--accent)">see and revoke your mandates</a>.</p>' +
         '<dl class="kv"><dt>Mandate</dt><dd class="mono">' + esc(m.id) + "</dd><dt>Spend</dt><dd>" + (m.limits.total !== undefined ? fmt(m.limits.total, m.limits.ccy) + " total · " + fmt(m.limits.per_txn, m.limits.ccy) + " per transaction" : "none") + "</dd><dt>Expires</dt><dd>" + new Date(m.exp * 1000).toLocaleString() + "</dd><dt>Signed by</dt><dd>" + m.sig.map((s) => s.by + " (" + s.alg + (s.webauthn ? ", passkey" : "") + ")").join(", ") + "</dd></dl>" +
         '<details><summary class="eyebrow" style="cursor:pointer">What the agent carries</summary><pre>' + esc(JSON.stringify(m, null, 2)) + "</pre></details></div>");
     } else {
@@ -198,8 +221,53 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
 
   async function signOut() { sessionStorage.removeItem(AUTH_KEY); assertion = ""; me = null; await boot(); }
 
+  // ---- confirm ----------------------------------------------------------------
+  async function bootConfirm(err) {
+    try {
+      const c = await api("GET", "/confirm/" + CFM, undefined, false);
+      me = null;
+      if (assertion) { try { me = await api("GET", "/me"); } catch { assertion = ""; sessionStorage.removeItem(AUTH_KEY); } }
+      $("who").textContent = me ? me.sub.replace(/^pw_demo_/, "") + " · " + me.root : "";
+      $("parties").innerHTML = "";
+      $("title").innerHTML = "An agent is waiting for your go-ahead to <em>" + esc(act(c.action_type)) + "</em>.";
+      if (c.state !== "pending") return stage('<div class="step"><h2>Already answered</h2><p>This confirmation is closed: <b>' + esc(c.state) + "</b>.</p></div>");
+      if (!me) return stageSignIn();
+      if (!me.passkeys.length) { stage('<div class="step"><h2>No passkey for this sign-in</h2><p>Confirmations are signed with the passkey that approved the mandate. Sign in as the person who approved it, on the device that holds the passkey.</p><div class="row"><button class="btn ghost small" id="signOut">Sign out</button></div></div>'); $("signOut").onclick = signOut; return; }
+      let ccy = "", pk = myPasskey();
+      try {
+        const row = await api("GET", "/mandates/" + c.mandate_id);
+        ccy = row.mandate.limits?.ccy || "";
+        // A confirm must be signed by the key named in the mandate, not by any passkey of the same person.
+        pk = me.passkeys.find((k) => k.kid === row.mandate.principal.key);
+      } catch (e) { if (e.status === 403) pk = null; }
+      if (!pk) { stage('<div class="step"><h2>This mandate was signed elsewhere</h2><p>Only the passkey that approved the mandate can answer for it, and it is not registered for this sign-in. Sign in as the person who approved it.</p><div class="row"><button class="btn ghost small" id="signOut">Sign out</button></div></div>'); $("signOut").onclick = signOut; return; }
+      const amount = c.amount == null ? "no amount" : ccy ? fmt(c.amount, ccy) : String(c.amount / 100);
+      stage('<div class="step"><h2>Confirm this action</h2><p>It is within the mandate you signed, but above the point where you asked to be consulted. Nothing happens until you answer; the request expires ' + esc(new Date(c.expires_at).toLocaleTimeString()) + ".</p>" +
+        '<dl class="kv"><dt>Action</dt><dd>' + esc(act(c.action_type)) + "</dd><dt>Amount</dt><dd>" + esc(amount) + "</dd><dt>Counterparty</dt><dd class='mono'>" + esc(c.counterparty) + "</dd><dt>Mandate</dt><dd class='mono'>" + esc(c.mandate_id) + "</dd></dl>" +
+        '<div class="row"><button class="btn primary" id="cfAllow">Allow with passkey</button><button class="btn ghost" id="cfDeny">Deny</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>");
+      const answer = async (reply) => {
+        $("cfAllow").disabled = $("cfDeny").disabled = true;
+        try {
+          // Keys in JCS order; every value is a string or an integer, so JSON.stringify yields the canonical form the issuer hashes.
+          const signed = { action_hash: c.action_hash, amount: c.amount, confirm: c.ref, mandate: c.mandate_id, reply };
+          const challenge = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(signed))));
+          const cred = await navigator.credentials.get({ publicKey: { challenge, rpId: me.rp_id, allowCredentials: [{ type: "public-key", id: unb64u(pk.credential_id) }], userVerification: "preferred", timeout: 120000 } });
+          const r = cred.response;
+          await api("POST", "/confirm/" + CFM + "/reply", { reply, sig: { alg: "ES256", value: b64u(r.signature), webauthn: { authenticatorData: b64u(r.authenticatorData), clientDataJSON: b64u(r.clientDataJSON) } } });
+          stage('<div class="step"><h2>' + (reply === "allow" ? "Allowed" : "Denied") + "</h2><p>" + (reply === "allow" ? "Your signed answer is on the ledger. The agent can now repeat exactly this action, once." : "Your signed refusal is on the ledger. The agent cannot proceed with this action.") + ' You can close this page.</p></div>');
+        } catch (e) { bootConfirm(e.name === "NotAllowedError" ? "The passkey prompt was cancelled or timed out, or the passkey that signed this mandate is on another device." : e.message); }
+      };
+      $("cfAllow").onclick = () => answer("allow");
+      $("cfDeny").onclick = () => answer("deny");
+    } catch (e) {
+      $("title").textContent = e.status === 404 ? "This confirmation does not exist." : "Could not load the confirmation.";
+      stage('<div class="step"><p class="err">' + esc(e.message) + "</p></div>");
+    }
+  }
+
   // ---- boot -----------------------------------------------------------------
   async function boot() {
+    if (CFM) return bootConfirm();
     try {
       if (!REQ) { $("title").textContent = "No request in the URL."; return; }
       [req, disco] = await Promise.all([api("GET", "/requests/" + REQ, undefined, false), api("GET", "/.well-known/warrant.json", undefined, false)]);

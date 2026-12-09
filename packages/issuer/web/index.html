@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Warrant · Signed authority for AI agents</title>
+<meta name="description" content="A mandate is a letter of authority a person signs for an AI agent: what it may do, how much it may spend, until when. Any API or MCP server can check it in one call.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#F5F6F9;--surface:#fff;--sunk:#EDEFF4;--line:#D9DDE6;--line-strong:#B9BFCC;--fg:#151A23;--muted:#5B6474;--faint:#8A92A3;--accent:#1F3FBF;--accent-fg:#fff;--accent-soft:#E6EAFB;--good:#1C7A4C;--good-soft:#E2F3EA;--warn:#A8601A;--warn-soft:#FBEFDF;--bad:#B52F2C;--bad-soft:#FBE6E5;--sans:"IBM Plex Sans",system-ui,sans-serif;--serif:"IBM Plex Serif",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1218;--surface:#171B23;--sunk:#1E232D;--line:#2A3040;--line-strong:#3C4457;--fg:#E8EBF2;--muted:#A4ACBD;--faint:#6F788A;--accent:#8EA3FF;--accent-fg:#0B1030;--accent-soft:#1F2744;--good:#5BC98A;--good-soft:#13301F;--warn:#E6A35A;--warn-soft:#352614;--bad:#F07C78;--bad-soft:#3A1816;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-underline-offset:3px}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 max(20px,env(safe-area-inset-left))}
+header{border-bottom:1px solid var(--line);background:var(--surface)}
+header .wrap{height:56px;display:flex;align-items:center;gap:10px;font-weight:600}
+.mark{width:24px;height:24px;border-radius:5px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-family:var(--serif);font-style:italic}
+nav{margin-left:auto;display:flex;gap:20px;font-weight:400;font-size:14.5px}nav a{color:var(--muted);text-decoration:none}nav a:hover{color:var(--fg)}
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;padding:72px 0 64px}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding:44px 0 40px;gap:32px}nav a.opt{display:none}}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{margin:12px 0 16px;font-family:var(--serif);font-weight:500;font-size:clamp(34px,5vw,50px);line-height:1.12;text-wrap:balance}h1 em{font-style:italic;color:var(--accent)}
+.lede{font-size:18px;color:var(--muted);margin:0 0 26px;max-width:34em}
+.cta{display:flex;gap:10px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;height:42px;padding:0 18px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);color:var(--fg);font-weight:500;text-decoration:none}.btn:hover{background:var(--sunk)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.btn.primary:hover{filter:brightness(1.08);background:var(--accent)}
+.status{margin-top:18px;font-size:13.5px;color:var(--faint)}
+.letter{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(20,26,35,.06),0 12px 32px rgba(20,26,35,.08);overflow:hidden;font-size:14px}
+.letter .top{padding:20px 22px 16px;border-bottom:1px solid var(--line)}.letter .top b{display:block;font-family:var(--serif);font-weight:500;font-size:19px;line-height:1.3;margin-top:6px}
+.letter dl{margin:0;padding:6px 22px;display:grid;grid-template-columns:96px 1fr}.letter dt,.letter dd{padding:10px 0;border-bottom:1px solid var(--line);margin:0}.letter dt{color:var(--muted)}.letter dl>:nth-last-child(-n+2){border-bottom:0}
+.letter .sig{padding:14px 22px;background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}
+.seal{flex:none;width:28px;height:28px;border-radius:50%;border:1.5px dashed var(--line-strong);display:grid;place-items:center;font-family:var(--serif);font-style:italic;color:var(--faint)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:500}.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.good{background:var(--good-soft);color:var(--good)}.warn{background:var(--warn-soft);color:var(--warn)}.bad{background:var(--bad-soft);color:var(--bad)}
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{margin:0 0 8px;font-family:var(--serif);font-weight:500;font-size:28px;line-height:1.2;text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 28px;max-width:44em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:20px}.card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14.5px}
+.num{font-family:var(--serif);font-style:italic;color:var(--accent);font-size:20px;margin-bottom:8px}
+.verdicts{display:grid;gap:10px}.verdict{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;font-size:14.5px}.verdict p{margin:0;color:var(--muted)}
+@media(max-width:520px){.verdict{grid-template-columns:1fr;gap:6px}}
+.tabs{display:flex;gap:6px;margin-bottom:-1px;flex-wrap:wrap}.tab{height:36px;padding:0 14px;border:1px solid var(--line);border-bottom:0;border-radius:6px 6px 0 0;background:var(--sunk);color:var(--muted);font:500 14px var(--sans);cursor:pointer}.tab[aria-selected=true]{background:var(--surface);color:var(--fg)}
+pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:18px 20px;overflow:auto;font:13px/1.65 var(--mono);color:var(--fg)}pre .c{color:var(--faint)}pre .k{color:var(--accent)}
+.hidden{display:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:860px){.two{grid-template-columns:1fr}}
+ul.plain{margin:0;padding-left:18px;color:var(--muted);font-size:14.5px}ul.plain li{margin:4px 0}
+footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);font-size:13.5px}footer .wrap{display:flex;gap:18px;flex-wrap:wrap}footer span{margin-right:auto}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="mark">W</div>Warrant
+<nav><a class="opt" href="#how">How it works</a><a class="opt" href="#build">For builders</a><a href="https://github.com/acaddicto/getwarrant/blob/main/SPEC.md">Spec</a><a href="https://github.com/acaddicto/getwarrant">GitHub</a><a href="/account">Your mandates</a></nav></div></header>
+
+<main class="wrap">
+<div class="hero">
+  <div>
+    <div class="eyebrow">Open protocol · v0.1</div>
+    <h1>Let an agent act for you, <em>on your terms</em>.</h1>
+    <p class="lede">A mandate is a letter of authority you sign for an AI agent: what it may do, how much it may spend, until when. Any API or MCP server it calls can check that letter in one step, and you can take it back at any moment.</p>
+    <div class="cta"><a class="btn primary" href="#build">Guard your API or MCP server</a><a class="btn" href="https://github.com/acaddicto/getwarrant/tree/main/demo">Run the demo</a></div>
+    <p class="status">Working prototype. Apache-2.0. Not yet ready for real money: see <a href="https://github.com/acaddicto/getwarrant/blob/main/PENDING.md">what is still open</a>.</p>
+  </div>
+  <div class="letter" aria-label="Example mandate">
+    <div class="top"><span class="eyebrow">Mandate</span><b>Tripwise may book your Singapore trip.</b></div>
+    <dl>
+      <dt>May</dt><dd>search, book a flight, book a hotel</dd>
+      <dt>May not</dt><dd>change your payment method, book for others</dd>
+      <dt>Where</dt><dd>airlines, booking.com</dd>
+      <dt>Spend</dt><dd>$1,500 in total · $600 a booking · asks you above $500</dd>
+      <dt>Until</dt><dd>18 November, or until you revoke it</dd>
+    </dl>
+    <div class="sig"><div class="seal">W</div>Signed with your passkey. Co-signed by the issuer.</div>
+  </div>
+</div>
+
+<section id="how">
+  <h2>Three parties, one letter</h2>
+  <p class="sub">Today an agent acts with your password, your card or an API key that can do everything you can. A mandate gives it a narrow, signed slice of your authority that the other side can verify for itself.</p>
+  <div class="grid">
+    <div class="card"><div class="num">1</div><h3>You sign</h3><p>The agent asks for what it needs. You see it in plain words, tighten the limits if you like, and approve with a passkey. The issuer never holds your key.</p></div>
+    <div class="card"><div class="num">2</div><h3>The agent presents it</h3><p>Every call carries the mandate and the agent's signature over that exact request. It can hand a narrower mandate to a sub-agent, never a wider one.</p></div>
+    <div class="card"><div class="num">3</div><h3>The service checks it</h3><p>Signatures, scope, limits and revocation are checked where the action happens, so a confused or hijacked agent still cannot exceed what you signed.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Every action gets one of three answers</h2>
+  <p class="sub">The same seven checks run in the same order everywhere, and each decision is written to a hash-chained ledger you can read and export.</p>
+  <div class="verdicts">
+    <div class="verdict"><div><span class="pill good">allow</span></div><p>Inside the scope and the limits. The action runs and the amount counts against the total.</p></div>
+    <div class="verdict"><div><span class="pill warn">confirm</span></div><p>Allowed, but above the point where you asked to be consulted. The service holds it until you answer with your passkey.</p></div>
+    <div class="verdict"><div><span class="pill bad">deny</span></div><p>Out of scope, over a limit, expired, revoked, replayed or badly signed. The reason is named, so the agent can tell you what happened.</p></div>
+  </div>
+</section>
+
+<section id="build">
+  <h2>Put it in front of a tool in a few lines</h2>
+  <p class="sub">If you run an MCP server or an API that agents call, you can require a human-signed mandate for the calls that matter. One developer can adopt this alone: no agreement with the agent's maker is needed beyond the wire format.</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-t="mcp">MCP server</button>
+    <button class="tab" role="tab" aria-selected="false" data-t="express">Express</button>
+    <button class="tab" role="tab" aria-selected="false" data-t="fastapi">FastAPI</button>
+    <button class="tab" role="tab" aria-selected="false" data-t="agent">Agent side</button>
+  </div>
+<pre data-p="mcp"><span class="k">import</span> { guardTool, toolErrorResult, Verifier } <span class="k">from</span> "@getwarrant/node";
+
+<span class="k">const</span> verifier = <span class="k">new</span> Verifier({ issuer, counterparty: "mcp:office-supplies", key, trustedRoots });
+
+<span class="c">// The handler only runs if the mandate covers shop:order for this amount.</span>
+<span class="k">const</span> placeOrder = guardTool(verifier,
+  { action: "shop:order", amount: (a) =&gt; ({ amount: a.amount, ccy: a.ccy }) },
+  <span class="k">async</span> (args, warrant) =&gt; ship(args));
+
+server.registerTool("place_order", { inputSchema },
+  (args) =&gt; placeOrder(args).catch(toolErrorResult));</pre>
+<pre data-p="express" class="hidden"><span class="k">import</span> { Verifier, warrantExpress } <span class="k">from</span> "@getwarrant/node";
+
+<span class="k">const</span> warrant = warrantExpress(<span class="k">new</span> Verifier({ issuer, counterparty: "iata:SQ", key, trustedRoots }));
+
+<span class="c">// 200 on allow, 202 with a confirm reference, 403 with the reason on deny.</span>
+app.post("/book", warrant.require({ action: "travel:book_flight" }), (req, res) =&gt; {
+  res.json({ booked: req.body.flight, ledger: req.warrant.ledger.ref });
+});</pre>
+<pre data-p="fastapi" class="hidden"><span class="k">from</span> warrant_fastapi <span class="k">import</span> WarrantResult, WarrantVerifier
+
+warrant = WarrantVerifier(ISSUER, counterparty="api:booking.com", key_id="api:booking.com#k1", key_seed=SEED)
+
+@app.post("/hold")
+<span class="k">async def</span> hold(body: dict, w: WarrantResult = Depends(warrant.require("travel:book_hotel"))):
+    <span class="k">return</span> {"held": body["hotel"], "ledger": w.ledger["ref"]}</pre>
+<pre data-p="agent" class="hidden"><span class="k">import</span> { AgentClient } <span class="k">from</span> "@getwarrant/node";
+
+<span class="k">const</span> agent = <span class="k">new</span> AgentClient(key, issuer);
+<span class="k">const</span> { consent_url, request_id } = <span class="k">await</span> agent.requestMandate({ scope, limits, delegation });
+<span class="c">// Send the person to consent_url. They review, narrow and sign.</span>
+<span class="k">const</span> { token } = <span class="k">await</span> agent.awaitMandate(request_id);
+
+<span class="k">await</span> fetch(url, { method: "POST", body: JSON.stringify(body),
+  headers: { "content-type": "application/json", ...agent.headers([token], body) } });</pre>
+</section>
+
+<section>
+  <h2>What it is, and what it is not</h2>
+  <p class="sub">Warrant sits between agent identity and payment rails. It carries authority; it does not move money or prove who a person is.</p>
+  <div class="two">
+    <div class="card"><h3>In the protocol</h3><ul class="plain"><li>Scope, spending limits, expiry and a confirm threshold, signed by the person</li><li>Sub-delegation that can only narrow</li><li>Revocation that reaches every sub-agent</li><li>One record per signed action, in a ledger the person can export</li><li>Domain-verified agents and counterparties</li></ul></div>
+    <div class="card"><h3>Left to others</h3><ul class="plain"><li>Proving who the person is: that comes from an identity provider or wallet you already trust</li><li>Moving the money: use your existing payment rail</li><li>Deciding what an agent should do: the mandate only bounds what it may do</li></ul></div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap"><span>Warrant · Apache-2.0</span><a href="https://github.com/acaddicto/getwarrant/blob/main/SPEC.md">Specification</a><a href="https://github.com/acaddicto/getwarrant">Source</a><a href="https://github.com/acaddicto/getwarrant/blob/main/PENDING.md">Open issues</a><a href="/account">Your mandates</a></div></footer>
+
+<script>
+document.querySelectorAll(".tab").forEach(function (t) {
+  t.onclick = function () {
+    document.querySelectorAll(".tab").forEach(function (x) { x.setAttribute("aria-selected", String(x === t)); });
+    document.querySelectorAll("pre[data-p]").forEach(function (p) { p.classList.toggle("hidden", p.dataset.p !== t.dataset.t); });
+  };
+});
+</script>
+</body>
+</html>

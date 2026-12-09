@@ -5,6 +5,8 @@ export interface IssuerDiscovery {
   spec: string;
   keys: { kid: string; alg: string; public_key: string }[];
   endpoints: Record<string, string>;
+  /** Where a principal's passkey signature may have been made. */
+  webauthn?: { rp_id: string; origin: string; origins?: string[]; dev_localhost?: boolean };
 }
 
 type Fetch = typeof fetch;
@@ -76,6 +78,20 @@ export class IssuerClient {
     const j = await res.json();
     if (!res.ok) throw new Error(`ledger post → ${res.status} ${j.error}: ${j.message ?? ""}`);
     return j;
+  }
+
+  /** Register the key a counterparty signs ledger records with. Idempotent. */
+  async registerCounterparty(id: string, kid: string, publicKey: string): Promise<{ id: string; kid: string; verified: boolean }> {
+    const res = await this.fetchImpl(`${this.base}/counterparties`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, kid, public_key: publicKey }) });
+    const j = await res.json();
+    if (!res.ok) throw new Error(`counterparty registration → ${res.status} ${j.error}: ${j.message ?? ""}`);
+    return j;
+  }
+
+  /** Use up an allowed confirmation. Throws "→ 409 replayed" if it was already used. */
+  async redeemConfirm(ref: string, kid: string, sig: string): Promise<void> {
+    const res = await this.fetchImpl(`${this.base}/confirm/${encodeURIComponent(ref)}/redeem`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kid, sig }) });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(`confirm redeem → ${res.status} ${j.error}: ${j.message ?? ""}`); }
   }
 
   async confirmState(ref: string): Promise<{ decision: "allow" | "confirm" | "deny"; state: string; action_hash?: string; amount?: number | null }> {

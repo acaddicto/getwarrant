@@ -8,12 +8,16 @@ The agent sends two headers:
 
 The action hash is SHA-256 over the RFC 8785 (JCS) form of the request's JSON body, unless `describe` says otherwise.
 Verification itself runs at the Warrant issuer's hosted verifier (POST /verify), which also writes the ledger record.
+The service proves to the issuer that it is the counterparty it names by signing each call with its own Ed25519 key
+(`key_id` and `key_seed`); the key is registered with the issuer on first use.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
+import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
@@ -72,15 +76,48 @@ class WarrantError(HTTPException):
 class WarrantVerifier:
     """One per service. `issuer` is the issuer base URL; `counterparty` is how agents name you in scope.counterparties."""
 
-    def __init__(self, issuer: str, counterparty: str, *, client: Optional[httpx.AsyncClient] = None, timeout: float = 10.0):
+    def __init__(self, issuer: str, counterparty: str, *, key_id: Optional[str] = None, key_seed: Optional[bytes] = None,
+                 client: Optional[httpx.AsyncClient] = None, timeout: float = 10.0):
+        """`key_seed` is the 32-byte Ed25519 private seed this service signs its calls with and `key_id` its name
+        (for example "api:booking.com#k1"). Needs the `cryptography` package. An issuer in development mode accepts
+        unsigned calls for a name that has no key registered; a production issuer does not."""
         self.issuer = issuer.rstrip("/")
         self.counterparty = counterparty
         self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._key_id = key_id
+        self._key = None
+        self._registered = False
+        if key_seed is not None:
+            if not key_id:
+                raise ValueError("key_id is required with key_seed")
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            self._key = Ed25519PrivateKey.from_private_bytes(key_seed)
+
+    @staticmethod
+    def _b64(b: bytes) -> str:
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+    async def register(self) -> None:
+        """Register this service's public key with the issuer. Idempotent; called on first use."""
+        if self._key is None or self._registered:
+            return
+        from cryptography.hazmat.primitives import serialization
+        pub = self._key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        r = await self._client.post(f"{self.issuer}/counterparties", json={"id": self.counterparty, "kid": self._key_id, "public_key": self._b64(pub)})
+        if r.status_code >= 400:
+            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+            raise WarrantError(502, body.get("error", "issuer_error"), body.get("message", "counterparty registration failed"))
+        self._registered = True
 
     async def verify(self, chain: list[str], action: dict, confirm: Optional[str] = None) -> WarrantResult:
         payload: dict = {"chain": chain, "action": action, "counterparty": self.counterparty}
         if confirm:
             payload["confirm"] = confirm
+        if self._key is not None:
+            await self.register()
+            at = int(time.time())
+            signed = jcs({"verify": action["hash"], "counterparty": self.counterparty, "at": at}).encode("utf-8")
+            payload["auth"] = {"kid": self._key_id, "at": at, "sig": self._b64(self._key.sign(signed))}
         r = await self._client.post(f"{self.issuer}/verify", json=payload)
         if r.status_code >= 400:
             body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": "issuer_error", "message": r.text}

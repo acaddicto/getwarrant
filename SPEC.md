@@ -263,9 +263,27 @@ A `confirm` is bound to one action hash. Once the principal replies `allow`, the
 
 Without this rule a confirmed action would re-trip the threshold on every retry and, once the reply bumped `spent`, be counted twice against `limits.total`.
 
+A confirmation is good for one action. Before acting on it the counterparty redeems the reference at the issuer (`POST /confirm/{ref}/redeem`, signed with its registered key; the hosted verifier does this itself). The issuer marks the reference used and refuses a second redemption, and the verifier MUST then deny with `replayed`.
+
+### One record per signed action
+
+A signed action is bound to one counterparty, but that counterparty (or anyone who saw the request) could present it again. The issuer therefore records at most one `allow` (or open `confirm`) per action hash in a mandate tree, and refuses another with `409 replayed`; the verifier turns that refusal into `deny` with reason `replayed`. A `confirm` that the principal declined or let expire may be asked again. An agent that means to repeat an identical action MUST make the description differ, for example with an idempotency key in the request body.
+
+The issuer has the last word on every `allow`. It appends under a lock on the tree and refuses the record with `409 over_limit` if another action filled the total first, or `409 revoked` if the tree is no longer active. A verifier that receives one of these MUST treat the action as denied with that reason.
+
 ### Hosted verification
 
 An issuer MAY expose the verifier as a service: the counterparty sends the chain, the action and its own identifier; the issuer runs the seven checks with its own keys and accepted roots, signs the ledger record as verifier and issuer, and returns the verdict. A counterparty using the hosted verifier trusts the issuer's decision; one running the checks itself trusts only the issuer's status and keys. Both are conformant. The hosted form exists so that thin clients and languages without a native implementation can participate.
+
+The counterparty authenticates each hosted call with `auth: { kid, at, sig }`, where `sig` is its registered key's signature over the JCS form of `{ verify: <action hash>, counterparty, at }` and `at` is within five minutes of the issuer's clock. A call without `auth` MUST be refused for any counterparty that has a registered key.
+
+### Agent and counterparty keys
+
+An agent identified as `did:web:<hostname>` proves control of the hostname by publishing `https://<hostname>/.well-known/warrant-agent.json` as `{ did, operator?, keys: [{ kid, public_key }] }`. A counterparty identified as `api:<hostname>` does the same with `/.well-known/warrant-counterparty.json` as `{ id, keys: [{ kid, public_key }] }`. The issuer fetches the document over https, without following redirects, when the key is registered, and marks the key verified when it is listed. A key id keeps its key, and a counterparty name keeps its first key, unless the domain publishes a change. Identifier schemes with no hostname (`iata:`) cannot be verified this way in v0.1.
+
+An issuer MUST refuse a ledger record whose `sig.verifier` does not verify against a key registered for the record's `counterparty`. An issuer in production MUST NOT accept mandate requests from unverified agents or records from unverified counterparties.
+
+An agent collects an approved mandate by polling `GET /requests/{id}/token` with `Warrant-Agent: <kid>:<unix seconds>:<signature over the JCS form of { poll: <request id>, at }>`. Only a key of the agent that filed the request is accepted.
 
 ## Ledger record
 
@@ -341,10 +359,11 @@ Transport is out of scope, but every implementation so far uses HTTP, so the bin
 | Header | Sent by | Content |
 | --- | --- | --- |
 | `Warrant-Mandate` | agent | The chain, hop 1 first, as `wrt.` tokens separated by commas |
-| `Warrant-Action-Signature` | agent | `<kid>:<base64url Ed25519 signature>` over the UTF-8 bytes of the action hash |
+| `Warrant-Action-Signature` | agent | `<kid>:<base64url Ed25519 signature>` over the UTF-8 bytes of the JCS form of `{ "counterparty": <counterparty id>, "hash": <action hash> }` |
 | `Warrant-Confirm` | agent | A confirm reference, only when repeating an action the principal has confirmed |
+| `Warrant-Agent` | agent, to the issuer | `<kid>:<unix seconds>:<signature>` when collecting a mandate token |
 
-The action hash is SHA-256 over the JCS form of the request body unless the counterparty documents another description. The counterparty hashes the same bytes; a body changed after signing fails check 1 as `bad_signature`.
+The action hash is SHA-256 over the JCS form of the request body unless the counterparty documents another description. The counterparty hashes the same bytes and verifies the signature with its own identifier as `counterparty`; a body changed after signing, or an action signed for a different counterparty, fails check 1 as `bad_signature`. The agent therefore has to know the exact identifier of the service it calls (`iata:SQ`, not `iata:*`).
 
 | Verdict | Response |
 | --- | --- |
@@ -361,6 +380,10 @@ For MCP tools the same three values travel inside the tool arguments as `_warran
 | --- | --- |
 | Agent compromised by prompt injection, asked to exceed its mandate | The verifier enforces scope and limits at the counterparty; the agent's intent is irrelevant. `may_not` and `confirm_over` are the principal's firebreaks. |
 | Stolen mandate replayed by another agent | A mandate is useless without the acting agent's key: every action is signed with the key in the hop record. Counterparties MUST check `action.sig`. |
+| A signed action taken to a different counterparty | The agent's signature covers the counterparty identifier; verifiers and the issuer check it against the counterparty that presents or records the action. |
+| A signed action presented a second time | One record per action hash per tree; the second is denied as `replayed`. A confirmation can be redeemed once. |
+| Someone records actions in a counterparty's name | Ledger records and hosted verification calls must be signed with a key registered for that counterparty. |
+| A passkey signature obtained on another website | The issuer publishes the origins of its consent page in its discovery document; verifiers check the signature's origin and rp id against them. |
 | Sub-agent tries to widen scope | Check 4 recomputes attenuation over the whole chain on every verification. |
 | Two sub-agents each spend the parent's full total | `status.spent` is tracked per tree at the issuer; check 6 uses it. |
 | Principal's passkey stolen | Mandates are the blast radius: an attacker can issue new ones, not raise existing ones. Roots at `high` assurance SHOULD require a fresh root presentation for mandates above a configurable amount. |

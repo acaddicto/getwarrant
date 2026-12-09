@@ -150,6 +150,7 @@ export interface SignedStatus {
 export type Decision = "allow" | "confirm" | "deny";
 
 export type DenyReason =
+  | "replayed"
   | "bad_signature"
   | "bad_chain"
   | "principal_unverified"

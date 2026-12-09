@@ -24,6 +24,9 @@ const log = (m: string) => console.log("  " + m);
 const html = readFileSync(new URL("../web/consent.html", import.meta.url));
 const server = createServer((_req, res) => { res.setHeader("content-type", "text/html; charset=utf-8"); res.end(html); });
 await new Promise<void>((r) => server.listen(4455, r));
+// WARRANT_PAGE points the test at another host of the page instead (e.g. `wrangler pages dev web`), opened by path
+// as production does: <WARRANT_PAGE>/consent/<request_id>, issuer taken from the page's own warrant-issuer tag.
+const HOSTED = (process.env.WARRANT_PAGE ?? "").replace(/\/$/, "");
 const PAGE = `http://localhost:4455/consent.html`;
 
 // 2. The agent asks for a mandate.
@@ -50,7 +53,7 @@ page.on("pageerror", (e) => console.error("page error:", e.message));
 const failed: string[] = [];
 page.on("response", (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${r.request().method()} ${r.url().replace(BASE, "")}`); });
 
-await page.goto(`${PAGE}?issuer=${encodeURIComponent(BASE)}&request=${req.request_id}`);
+await page.goto(HOSTED ? `${HOSTED}/consent/${req.request_id}` : `${PAGE}?issuer=${encodeURIComponent(BASE)}&request=${req.request_id}`);
 await page.waitForSelector("#demoBtn");
 log("page loaded: " + (await page.textContent("#title"))!.trim().slice(0, 70));
 await page.fill("#demoName", "Ashan " + Date.now().toString(36));
@@ -93,12 +96,12 @@ const disco = await (await fetch(`${BASE}/.well-known/warrant.json`)).json();
 const status = await (await fetch(`${BASE}/r/${m.id}`)).json();
 const hash = sha256Hex(canonicalize({ flight: "SQ529", fare: 47800 }));
 const verdict = verifyAction(
-  { chain: [m], action: { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, tripwiseKey) }, status },
-  { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer, webauthn: { origin: "http://localhost:4455", rpId: "localhost" } },
+  { chain: [m], action: { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, tripwiseKey, "iata:SQ") }, status },
+  { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer, webauthn: { origin: HOSTED ? new URL(HOSTED).origin : "http://localhost:4455", rpId: "localhost" } },
 );
 if (verdict.decision !== "allow") throw new Error("counterparty verdict " + verdict.decision + " " + verdict.reason + " " + JSON.stringify(verdict.checks.at(-1)));
 log(`counterparty verifies the passkey-signed chain locally → ${verdict.decision} (${verdict.checks[0].detail})`);
-const over = verifyAction({ chain: [m], action: { type: "travel:book_flight", amount: 56000, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, tripwiseKey) }, status }, { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer });
+const over = verifyAction({ chain: [m], action: { type: "travel:book_flight", amount: 56000, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, tripwiseKey, "iata:SQ") }, status }, { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer });
 log(`$560 booking → ${over.decision} · ${over.reason} (the cap the principal set in the browser holds)`);
 console.log("\nall good");
 void b64url; void signJson; void decodeMandate;

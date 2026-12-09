@@ -5,7 +5,8 @@ from warrant_fastapi import WarrantResult, WarrantVerifier
 
 ISSUER = os.environ.get("WARRANT_BASE", "https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant")
 app = FastAPI(title="Booking.com (mock)")
-warrant = WarrantVerifier(ISSUER, counterparty="api:booking.com")
+# Demo key only: the hotel signs its calls to the issuer so nobody else can record actions in its name.
+warrant = WarrantVerifier(ISSUER, counterparty="api:booking.com", key_id="api:booking.com#demo", key_seed=bytes((i * 11 + 8 * 29) % 256 for i in range(32)))
 
 ROOMS = [{"hotel": "Hotel Jen Orchardgateway", "nights": 4, "total": 54000}, {"hotel": "Hotel G Singapore", "nights": 4, "total": 38000}]
 

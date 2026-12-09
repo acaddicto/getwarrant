@@ -39,7 +39,7 @@ export {
 export { delegate, type DelegateOptions } from "./delegate.ts";
 export { checkAttenuation, effective, patternCovers, actionMatches, type Effective } from "./attenuate.ts";
 export { issueStatus, verifyStatusSignature } from "./status.ts";
-export { verifyAction, signAction, parseRate, type VerifyContext, type VerifyInput, type TrustedRoot } from "./verify.ts";
+export { verifyAction, signAction, actionSigningInput, parseRate, type VerifyContext, type VerifyInput, type TrustedRoot } from "./verify.ts";
 export {
   buildRecord,
   recordBody,

@@ -18,6 +18,7 @@ const cases = [
   { name: "hop2_confirm_over_threshold", chain: [tripwise, farescout], action: action({ amount: 54000 }), status: status() },
   { name: "hop1_confirm_on_cancel", chain: [tripwise], action: action({ by: keys.tripwise, type: "travel:cancel_own_booking", amount: 0 }), status: status() },
   { name: "deny_bad_signature_rogue_agent", chain: [tripwise, farescout], action: action({ by: keys.rogue }), status: status() },
+  { name: "deny_bad_signature_signed_for_other_counterparty", chain: [tripwise, farescout], action: { ...action({ counterparty: "iata:QF" }), counterparty: "iata:SQ" }, status: status() },
   { name: "deny_revoked", chain: [tripwise, farescout], action: action(), status: status({ status: "revoked", reason: "principal" }) },
   { name: "deny_stale_status", chain: [tripwise, farescout], action: action(), status: status({}, NOW - 200) },
   { name: "deny_out_of_scope_may_not", chain: [tripwise], action: action({ by: keys.tripwise, type: "payments:change_method", amount: undefined, ccy: undefined }), status: status() },
