@@ -1,16 +1,15 @@
 # Warrant: pending tasks
 
-Last updated 9 December 2026. Everything known to be unfinished, unsafe or undecided is listed here. If something is fixed, it moves to the last section with the date.
+Last updated 14 December 2026. Everything known to be unfinished, unsafe or undecided is listed here. If something is fixed, it moves to the last section with the date.
 
 ## Waiting on Ashan
 
 | # | Task | Why it is blocked |
 | --- | --- | --- |
-| 1 | Buy `getwarrant.dev` | A purchase. The domain was unregistered on 7 Dec. Passkeys bind to this hostname permanently, so nothing real should be registered until it is live. |
-| 2 | Create the Cloudflare Pages project | Needs a Cloudflare account. Connect `acaddicto/getwarrant`, branch `main`, no build command, output directory `packages/issuer/web`, custom domain `getwarrant.dev`. |
-| 3 | Set `WARRANT_CONSENT_BASE=https://getwarrant.dev/consent` on the Supabase function | Only after 1 and 2. It makes every consent link point at the domain. |
-| 4 | Approve each commit and push | Done for everything up to 9 Dec (issuer v11 is in `main`). Later work is committed only when you say so. |
-| 5 | Decide the Supabase plan | The free project pauses after about a week idle and takes the issuer down with it. It was found paused on 7 Dec and restored. |
+| 1 | Approve each commit and push | Everything up to 9 Dec is in `main`. Later work is committed only when you say so. |
+| 2 | Decide the Supabase plan | The free project pauses after about a week idle and takes the issuer down with it. It was found paused on 7 Dec and restored. |
+| 3 | Try the flow with a real Touch ID passkey | Every browser test so far used a virtual authenticator. `npm run live` in `demo/` now opens the pages on `https://getwarrant.dev`. |
+| 4 | Decide whether Cloudflare Web Analytics stays on | Cloudflare adds its analytics script to the pages. The site's content policy blocks it, so it does nothing except log an error in the browser console. Turn it off in the Pages project settings, or say so and the policy can allow it on the landing page only. |
 
 ## Not fixed: security and protocol
 
@@ -31,9 +30,9 @@ Ordered by how much damage each could do.
 
 - **No notification when a confirmation is waiting.** The dashboard shows pending confirms and refreshes every 15 seconds while open; nothing reaches the principal otherwise. Needs email or push, which needs a provider.
 - **Dashboard limits.** Demo-wallet sign-in only, the ledger view stops at 200 records, and there is no search or paging beyond the outcome filter.
-- **The demo agents show as "Unverified agent".** They use `did:web:agents.tripwise.com`, a domain this project does not control, so they cannot publish the proof. Once `getwarrant.dev` exists the demo should use agents under it and publish `/.well-known/warrant-agent.json` from the Pages site.
+- **The demo agents show as "Unverified agent".** They use `did:web:agents.tripwise.com`, a domain this project does not control, so they cannot publish the proof. Now that `getwarrant.dev` exists, the demo should use an agent under it (for example `did:web:demo-agent.getwarrant.dev`, which needs that subdomain attached to a Pages site) and publish `/.well-known/warrant-agent.json` there.
 - **The spec is partly behind the code.** `SPEC.md` now covers key proofs, replay, issuer refusals and the signed poll, but not the confirm page or a principal holding several passkeys. The Claude Docs copy of the spec has not been updated to match.
-- **Nothing is published.** The packages are not on npm, and the new landing page is only served locally until the domain and Pages project exist. `@getwarrant/node` has no README of its own.
+- **Nothing is published.** The packages are not on npm. `@getwarrant/node` has no README of its own.
 - **MCP is stdio only in the example.** `guardTool` works with any transport, but the example and its test use stdio; a remote (HTTP) MCP server example is not written.
 
 ## Not fixed: operations
@@ -41,6 +40,8 @@ Ordered by how much damage each could do.
 - **Deploys are run from a laptop.** `npm run deploy` in `packages/issuer` uploads the working tree with the Supabase CLI, uncommitted changes included. Needs to move into CI, deploying from a commit.
 - **Wire format changed without a version bump.** Action signatures now cover the counterparty, which older clients do not produce. Nothing outside this repo uses the protocol yet; the spec version should move to 0.2 before anything is published.
 - **CI covers only the offline checks.** It builds and unit-tests the packages and type-checks the issuer and demo on every push. The checks that need the live issuer (`scripts/e2e.ts`, `scripts/consent-browser.ts`, `demo/race.ts`, `demo/mcp.ts`, `demo/live.ts`) are still run by hand because they write to the production database.
+- **The database setting that exposes the `warrant` schema does not survive a Postgres upgrade.** Supabase upgraded the database between 9 and 14 Dec and the `authenticator` role setting was gone afterwards, so every issuer query failed (`Invalid schema: warrant`) until it was set again by hand. Needs the schema added under the project's API settings (Data API, exposed schemas), which Supabase keeps across upgrades, and an uptime check on the issuer so an outage is noticed.
+- **The issuer answers with empty results when its database is unreachable.** During that outage `/roots` returned an empty list and the discovery document reported development mode off, instead of an error. Read failures should surface as `503`.
 - **Test data in the production database.** Dozens of revoked demo mandates and passkeys from virtual test authenticators, including one under the name `ashan` that blocked a real sign-in on 7 Dec. Stale passkeys can be removed from the dashboard; the rest needs a cleanup or a separate test project.
 - **Build leftovers are committed.** `demo/__pycache__`, `packages/python/**/__pycache__` and `packages/python/warrant_fastapi.egg-info` are tracked in git. They are now ignored for new files but the tracked copies have not been removed.
 
@@ -83,3 +84,11 @@ Ordered by how much damage each could do.
 - A refusal by the issuer (`replayed`, `over_limit`, `revoked`) now carries a plain reason to the agent.
 - Action signatures are bound to the counterparty: an agent signs the action hash together with the identifier of the service it is calling, so a signed action cannot be verified or recorded anywhere else. Core, Node, the issuer, the spec and the conformance vectors all changed.
 - Deploys come from source: `npm run deploy` bundles the core library with the function, so the issuer no longer depends on a GitHub commit or on a retyped copy.
+
+## Done on 14 December 2026
+
+- `getwarrant.dev` bought (by Ashan, at Cloudflare) and live. The Cloudflare Pages project `getwarrant` builds from `main` (no build command, output `packages/issuer/web`) and redeploys on every push. Cloudflare's GitHub app has access to this repository only.
+- The issuer's consent links point at `https://getwarrant.dev/consent`, and passkeys bind to `getwarrant.dev`.
+- Passkey flow verified on the real domain with a scripted browser: consent, confirm, dashboard, sub-agent revoke and revoke.
+- `npm run live` uses the hosted site by default.
+- Issuer outage found and fixed (see operations).

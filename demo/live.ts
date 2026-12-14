@@ -3,8 +3,8 @@
  *
  *   npm run live
  *
- * Starts the consent site (:8788), the airline (:4010) and the hotel (:4020), then has Tripwise ask for a mandate
- * and opens the consent page in your browser. You sign in with the demo wallet, create a passkey, adjust the terms
+ * Starts the airline (:4010) and the hotel (:4020), then has Tripwise ask for a mandate and opens the consent page
+ * at https://getwarrant.dev in your browser (LIVE_SITE=http://localhost:8788 serves this checkout's copy instead). You sign in with the demo wallet, create a passkey, adjust the terms
  * and approve. The agents then act under what you signed; when an action trips your confirm threshold the confirm
  * page opens and waits for your passkey, and at the end you revoke from the dashboard. Everything runs against the
  * live issuer.
@@ -19,7 +19,9 @@ import { AgentClient } from "@getwarrant/node";
 import { AIRLINE_PORT, HOTEL_PORT, ISSUER, keys } from "./config.ts";
 
 const SITE_PORT = 8788;
-const site = `http://localhost:${SITE_PORT}`, airline = `http://127.0.0.1:${AIRLINE_PORT}`, hotel = `http://127.0.0.1:${HOTEL_PORT}`;
+// The consent site: the hosted one by default. LIVE_SITE=http://localhost:8788 serves this checkout's copy instead.
+const site = (process.env.LIVE_SITE ?? "https://getwarrant.dev").replace(/\/$/, ""), localSite = new URL(site).hostname === "localhost";
+const airline = `http://127.0.0.1:${AIRLINE_PORT}`, hotel = `http://127.0.0.1:${HOTEL_PORT}`;
 const python = existsSync(".venv/bin/python") ? ".venv/bin/python" : "python3";
 const usd = (minor: number) => "$" + (minor / 100).toFixed(2).replace(/\.00$/, "");
 const say = (who: string, msg: string) => console.log(`${who.padEnd(9)} ${msg}`);
@@ -68,7 +70,7 @@ async function attempt(who: string, agent: AgentClient, tokens: string[], url: s
 
 // --- the walk-through ----------------------------------------------------------------
 try {
-  await ensure("consent site :8788", `${site}/`, "npx", ["-y", "wrangler@4", "pages", "dev", "../packages/issuer/web", "--port", String(SITE_PORT), "--ip", "127.0.0.1"]);
+  if (localSite) await ensure("consent site :8788", `${site}/`, "npx", ["-y", "wrangler@4", "pages", "dev", "../packages/issuer/web", "--port", String(SITE_PORT), "--ip", "127.0.0.1"]);
   await ensure("airline :4010", `${airline}/flights`, "npx", ["tsx", "airline.ts"]);
   await ensure("hotel :4020", `${hotel}/rooms`, python, ["-m", "uvicorn", "hotel:app", "--port", String(HOTEL_PORT), "--log-level", "warning"]);
   if (!(await isUp(`${ISSUER}/.well-known/warrant.json`))) throw new Error(`issuer not reachable at ${ISSUER} (a free Supabase project pauses after a week idle; restore it)`);

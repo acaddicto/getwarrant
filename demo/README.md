@@ -21,7 +21,7 @@ What you will see, in order: the mandate request and consent URL; the principal 
 cd demo && npm install && python3 -m venv .venv && .venv/bin/pip install fastapi uvicorn ../packages/python && npm run live
 ```
 
-`live.ts` starts the consent site on :8788 (the same files Cloudflare Pages serves), the airline and the hotel, then opens the consent page in your browser. You sign in with the demo wallet, create a passkey, change the limits if you like and approve; the agents then act under what you signed, pausing before each step. The $540 hotel hold trips the confirm threshold and opens `/confirm/<ref>`, which you answer with the same passkey. At the end you open the dashboard at `/account`, read the ledger and revoke. Lower the per-booking cap below $478 on the consent page to watch the flight get refused. Build `packages/core` and `packages/node` first (`npm ci && npm run build` in each).
+`live.ts` starts the airline and the hotel, then opens the consent page at `https://getwarrant.dev` (set `LIVE_SITE=http://localhost:8788` to serve this checkout's copy of the site instead). You sign in with the demo wallet, create a passkey, change the limits if you like and approve; the agents then act under what you signed, pausing before each step. The $540 hotel hold trips the confirm threshold and opens `/confirm/<ref>`, which you answer with the same passkey. At the end you open the dashboard at `/account`, read the ledger and revoke. Lower the per-booking cap below $478 on the consent page to watch the flight get refused. Build `packages/core` and `packages/node` first (`npm ci && npm run build` in each).
 
 Set `PER_TXN_CAP=40000` to watch the flight itself get refused at the airline (`over_limit`), which is the point of the whole thing.
 

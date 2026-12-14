@@ -97,7 +97,7 @@ const status = await (await fetch(`${BASE}/r/${m.id}`)).json();
 const hash = sha256Hex(canonicalize({ flight: "SQ529", fare: 47800 }));
 const verdict = verifyAction(
   { chain: [m], action: { type: "travel:book_flight", amount: 47800, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, tripwiseKey, "iata:SQ") }, status },
-  { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer, webauthn: { origin: HOSTED ? new URL(HOSTED).origin : "http://localhost:4455", rpId: "localhost" } },
+  { now: Math.floor(Date.now() / 1000), keys: (kid) => ({ [disco.keys[0].kid]: unb64url(disco.keys[0].public_key), [tripwiseKey.kid]: tripwiseKey.publicKey })[kid], trustedRoots: { "demo-wallet": { publicKey: demoRoot.publicKey } }, issuerId: disco.issuer, webauthn: { origin: HOSTED ? new URL(HOSTED).origin : "http://localhost:4455", rpId: HOSTED ? new URL(HOSTED).hostname : "localhost" } },
 );
 if (verdict.decision !== "allow") throw new Error("counterparty verdict " + verdict.decision + " " + verdict.reason + " " + JSON.stringify(verdict.checks.at(-1)));
 log(`counterparty verifies the passkey-signed chain locally → ${verdict.decision} (${verdict.checks[0].detail})`);
