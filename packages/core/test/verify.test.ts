@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { verifyAction } from "../src/verify.ts";
-import { decodeMandate, encodeMandate, issueMandate, validateShape } from "../src/mandate.ts";
+import { decodeMandate, encodeMandate, issueMandate, issueRootAssertion, validateShape } from "../src/mandate.ts";
 import { delegate } from "../src/delegate.ts";
 import { checkAttenuation, effective } from "../src/attenuate.ts";
 import { canonicalize } from "../src/canon.ts";
@@ -152,6 +152,18 @@ describe("verifier: the seven checks fail in order", () => {
   });
   it("3 stale: status older than ttl + skew", () => {
     expect(run({ status: status({}, NOW - 200) }).reason).toBe("stale");
+  });
+  it("2 an assertion with no expiry or an unknown assurance level is refused", () => {
+    for (const over of [{ exp: undefined }, { level: "platinum" }]) {
+      const assertion = issueRootAssertion({ root: "eudi-wallet", sub: "pw_7f31c2a9", aud: ISSUER_ID, level: "high", iat: T0, exp: T0 + 86400 * 30, ...over } as any, keys.root);
+      const m = issueMandate({ ...draft, principal: { ...draft.principal, assertion } }, { issuerBase: "https://warrant.example", principalKey: keys.principal, issuerKey: keys.issuer, nowMs: T0_MS });
+      expect(verifyAction({ chain: [m], action: action({ by: keys.tripwise }), status: issueStatus({ id: m.id, status: "active", spent: 0, asof: NOW, ttl: 30 }, keys.issuer) }, ctx).reason).toBe("principal_unverified");
+    }
+  });
+  it("3 status signed by the issuer's rotated key is accepted; another issuer's key is not", () => {
+    expect(run({ status: status({}, undefined, keys.issuerNext) }).decision).toBe("allow");
+    const other = issueStatus({ id: tripwise.id, status: "active", spent: 0, asof: NOW, ttl: 30 }, { ...keys.rogue, kid: `${ISSUER_ID}#k9` });
+    expect(run({ status: other }).reason).toBe("stale");
   });
   it("3 stale: status signed by someone other than the issuer", () => {
     const forged = issueStatus({ id: tripwise.id, status: "active", spent: 0, asof: NOW, ttl: 30 }, keys.rogue);

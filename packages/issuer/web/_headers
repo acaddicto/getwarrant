@@ -12,3 +12,6 @@
 
 /account*
   Cache-Control: no-store
+
+/auth*
+  Cache-Control: no-store

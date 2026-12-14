@@ -6,7 +6,7 @@
  * Needs a "demo-wallet" root seeded with the public key derived from DEMO_ROOT_SEED (see README).
  */
 import {
-  buildRecord, canonicalize, decodeMandate, delegate, keyPairFromSecret, issueRootAssertion, signAction, signJson, signRecordAsVerifier,
+  buildRecord, canonicalize, decodeMandate, parseRootAssertion, delegate, keyPairFromSecret, issueRootAssertion, signAction, signJson, signRecordAsVerifier,
   verifyAction, verifyJson, unb64url, b64url, sha256Hex, recordHash, type Mandate, type SignedStatus, type Action,
 } from "../../core/src/index.ts";
 
@@ -35,7 +35,8 @@ async function api(method: string, path: string, body?: unknown, auth?: string, 
 
 const now = () => Math.floor(Date.now() / 1000);
 const disco = await api("GET", "/.well-known/warrant.json");
-log(`issuer ${disco.issuer}, key ${disco.keys[0].kid}`);
+log(`issuer ${disco.issuer}, key ${disco.keys[0].kid}, ${disco.spec}`);
+assert((await api("GET", "/health")).ok === true, "health check answers");
 const issuerPk = unb64url(disco.keys[0].public_key);
 const roots = await api("GET", "/roots");
 assert(roots.roots.some((r: any) => r.id === "demo-wallet" && r.public_key === b64url(root.publicKey)), "demo-wallet root seeded with the expected key");
@@ -73,6 +74,25 @@ const approved = await api("POST", `/requests/${reqRes.request_id}/approve`, { s
 const mandate: Mandate = decodeMandate(approved.token);
 log(`mandate ${mandate.id} issued · sig by ${mandate.sig.map((s) => s.by).join(", ")}`);
 assert(verifyJson(mandate.sig[1].value, { ...mandate, sig: [mandate.sig[0]] }, issuerPk), "issuer co-signature verifies against the published key");
+// The assertion inside the mandate is good for as long as the mandate is, not for the length of a sign-in.
+const carried = parseRootAssertion(mandate.principal.assertion)!;
+assert(verifyJson(carried.signature, carried.assertion, root.publicKey) && carried.assertion.exp >= mandate.exp, `assertion outlives the mandate (${carried.assertion.exp} vs ${mandate.exp})`);
+
+// Sessions: a sign-in gives a session that can be ended, here and everywhere.
+const who = "e2e " + Date.now().toString(36);
+const s1 = await api("POST", "/dev/assertion", { sub: who }), s2 = await api("POST", "/dev/assertion", { sub: who });
+assert(s1.session.startsWith("wps_") && (await api("GET", "/me", undefined, `Warrant-Principal ${s1.session}`)).display === who, "a session signs the principal in");
+await api("POST", "/session/end", {}, `Warrant-Principal ${s1.session}`);
+await api("GET", "/me", undefined, `Warrant-Principal ${s1.session}`).then(() => assert(false, "ended session still works"), (e) => assert(/→ 401/.test(String(e)), "ended session refused"));
+assert((await api("GET", "/me", undefined, `Warrant-Principal ${s2.session}`)).root === "demo-wallet", "the other session is untouched");
+const s3 = await api("POST", "/dev/assertion", { sub: who });
+assert((await api("POST", "/session/end", { everywhere: true }, `Warrant-Principal ${s3.session}`)).ended === 2, "sign out everywhere ends every session");
+await api("GET", "/me", undefined, `Warrant-Principal ${s2.session}`).then(() => assert(false, "session survived sign-out everywhere"), (e) => assert(/→ 401/.test(String(e)), "all sessions ended"));
+await api("GET", "/me", undefined, "Warrant-Principal wps_" + "A".repeat(43)).then(() => assert(false, "made-up session accepted"), (e) => assert(/→ 401/.test(String(e)), "made-up session refused"));
+// Provider sign-in: nothing is accepted for a provider this issuer does not have, or without a sign-in started here.
+await api("POST", "/auth/oidc/start", { root: "demo-wallet" }).then(() => assert(false, "demo wallet offered as a provider"), (e) => assert(/→ 404/.test(String(e)), "no such provider"));
+await api("POST", "/auth/oidc", { root: "nope", id_token: "a.b.c" }).then(() => assert(false, "token accepted for an unknown provider"), (e) => assert(/→ 404/.test(String(e)), "unknown provider refused"));
+log("sessions start, end and end everywhere · made-up sessions and unknown providers refused");
 await api("GET", `/requests/${reqRes.request_id}/token`).then(() => assert(false, "unsigned poll accepted"), (e) => assert(/agent_required/.test(String(e)), "unsigned token poll refused"));
 const pollAs = (k: typeof tripwise) => { const at = now(); return { "warrant-agent": `${k.kid}:${at}:${signJson({ poll: reqRes.request_id, at }, k.secretKey)}` }; };
 await api("GET", `/requests/${reqRes.request_id}/token`, undefined, undefined, pollAs(farescout)).then(() => assert(false, "another agent collected the token"), (e) => assert(/forbidden/.test(String(e)), "another agent cannot collect the token"));
@@ -106,7 +126,15 @@ await api("POST", `/l/${mandate.id}`, again).then(() => assert(false, "replayed 
 // A record signed by a key that is not the counterparty's is refused.
 const forged = signRecordAsVerifier(buildRecord({ verdict: { ...v1, decision: "deny", reason: "out_of_scope" }, chain: [mandate, sub], action: flight, status: status1, counterparty: "iata:SQ", prev: l1.hash }), impostor);
 await api("POST", `/l/${mandate.id}`, forged).then(() => assert(false, "impostor record accepted"), (e) => assert(/counterparty_unknown/.test(String(e)), "impostor refused: " + e));
-log("replayed action refused · record from an unregistered key refused");
+// The refused repeat is on the ledger for the principal to see, signed by the issuer, and is written once.
+await api("POST", `/l/${mandate.id}`, again).catch(() => {});
+const seen = (await api("GET", `/mandates/${mandate.id}/ledger`, undefined, AUTH)).records;
+const traces = seen.filter((r: any) => r.decision === "deny" && r.reason === "replayed" && r.record.kind === "refused");
+assert(traces.length === 1 && traces[0].record.action.hash === flightHash, "one refusal record for the repeated action, got " + traces.length);
+const { sig: traceSig, ...traceBody } = traces[0].record;
+assert(verifyJson(traceSig.issuer.slice(traceSig.issuer.lastIndexOf(":") + 1), traceBody, issuerPk), "refusal record is signed by the issuer");
+const head = seen[0].hash;
+log("replayed action refused and the attempt recorded once · record from an unregistered key refused");
 const status2: SignedStatus = await api("GET", `/r/${mandate.id}`);
 assert(status2.status.spent === 47800, "spent bumped to 47800, got " + status2.status.spent);
 
@@ -116,7 +144,7 @@ const hold: Action = { type: "travel:book_hotel", amount: 54000, ccy: "USD", cou
 const v2 = verifyAction({ chain: [mandate], action: hold, status: status2 }, { ...ctx, now: now() });
 assert(v2.decision === "confirm", "hotel hold needs confirm");
 // prev must be the issuer-countersigned hash of record 1.
-const r2 = signRecordAsVerifier(buildRecord({ verdict: v2, chain: [mandate], action: hold, status: status2, counterparty: "api:booking.com", prev: l1.hash }), hotel);
+const r2 = signRecordAsVerifier(buildRecord({ verdict: v2, chain: [mandate], action: hold, status: status2, counterparty: "api:booking.com", prev: head }), hotel);
 // The airline saw nothing of this action, but suppose it got hold of it: it cannot record it under its own name,
 // because the agent signed it for api:booking.com.
 const stolen = signRecordAsVerifier(buildRecord({ verdict: { ...v2, decision: "allow" }, chain: [mandate], action: { ...hold, type: "travel:book_flight", counterparty: "iata:SQ" }, status: status2, counterparty: "iata:SQ", prev: l1.hash }), airline);
@@ -129,7 +157,8 @@ let c = await api("GET", `/confirm/${l2.confirm_ref}`);
 assert(c.decision === "confirm" && c.state === "pending", "confirm pending");
 // Wrong prev is rejected.
 await api("POST", `/l/${mandate.id}`, { ...r2, ref: "led_" + r2.ref.slice(4, 8) + "X".repeat(22), prev: null }).then(() => assert(false, "bad prev accepted"), (e) => assert(/prev_mismatch|malformed|duplicate|bad_signature|replayed/.test(String(e)), "altered record refused"));
-// Principal approves.
+// Principal approves. A passkey that is not theirs cannot answer.
+await api("POST", `/confirm/${l2.confirm_ref}/reply`, { reply: "allow", credential_id: "not-mine", sig: signJson({}, principal.secretKey) }, AUTH).then(() => assert(false, "foreign passkey answered"), (e) => assert(/unknown_passkey/.test(String(e)), "foreign passkey refused"));
 const replyBody = { confirm: l2.confirm_ref, mandate: mandate.id, action_hash: hotelHash, amount: 54000, reply: "allow" };
 await api("POST", `/confirm/${l2.confirm_ref}/reply`, { reply: "allow", sig: signJson(replyBody, principal.secretKey) }, AUTH);
 c = await api("GET", `/confirm/${l2.confirm_ref}`);
@@ -152,6 +181,17 @@ assert(verifyJson(exportSig.value, exportBody, issuerPk), "export signature veri
 assert(exp.ledger.length >= 3 && exp.chain_head, "export carries the ledger and chain head");
 log(`export: ${exp.mandates.length} mandates, ${exp.ledger.length} records, head ${String(exp.chain_head).slice(0, 12)}…`);
 
+// Revocation push: a counterparty names an address, and only a plain public https one on its own domain will do.
+const hookAs = (k: typeof airline, id: string, url: string | null, signedUrl = url) => { const at = now(); return api("POST", "/counterparties/hook", { id, kid: k.kid, url, at, sig: signJson({ hook: signedUrl, id, at }, k.secretKey) }); };
+for (const [bad, why] of [["http://getwarrant.dev/x", "not https"], ["https://127.0.0.1/x", "an address literal"], ["https://getwarrant.dev:8443/x", "a port"], ["https://localhost/x", "localhost"], ["https://intranet.corp/x", "an internal name"]] as const)
+  await hookAs(airline, "iata:SQ", bad).then(() => assert(false, `hook with ${why} accepted`), (e) => assert(/→ 400/.test(String(e)), `hook with ${why} refused`));
+await hookAs(hotel, "api:booking.com", "https://getwarrant.dev/x").then(() => assert(false, "hook on a foreign domain accepted"), (e) => assert(/must be on booking.com/.test(String(e)), "api: hook must be on its own domain"));
+await hookAs(airline, "iata:SQ", "https://getwarrant.dev/hook-test", "https://elsewhere.example/").then(() => assert(false, "unsigned hook accepted"), (e) => assert(/bad_signature/.test(String(e)), "hook must be signed"));
+await hookAs(impostor, "iata:SQ", "https://getwarrant.dev/hook-test").then(() => assert(false, "impostor set a hook"), (e) => assert(/counterparty_unknown/.test(String(e)), "only the counterparty sets its hook"));
+// This project's own site stands in for the airline's endpoint; it has no such page, so the push arrives and is answered 4xx.
+await hookAs(airline, "iata:SQ", "https://getwarrant.dev/hook-test");
+log("revocation hook: only signed, https, public and on the counterparty's own domain");
+
 // Revoke: cascades to FareScout; verifier then denies.
 const rev = await api("POST", `/mandates/${mandate.id}/revoke`, { reason: "trip cancelled" }, AUTH);
 assert(rev.revoked.includes(mandate.id) && rev.revoked.includes(sub.id), "both hops revoked");
@@ -163,5 +203,7 @@ const rl = await api("GET", "/revocations");
 assert(rl.revoked.some((r: any) => r.id === sub.id), "revocation list carries the sub-mandate");
 log(`revoked ${rev.revoked.length} mandates · verifier now returns deny · revocation list has ${rl.revoked.length} entries`);
 
+await new Promise((r) => setTimeout(r, 4000));
+if (!process.env.KEEP_HOOK) await hookAs(airline, "iata:SQ", null);
 assert(recordHash(r1) === l1.hash, "issuer and verifier agree on the record hash");
 console.log("\nall good");

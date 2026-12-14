@@ -39,10 +39,10 @@ Hop 1 carries `[principal, issuer]`. A sub-mandate copies its parent's `sig[]` b
 
 ```
 npm test          # 32 tests: shape, attenuation table, each of the seven checks, ledger chaining
-npm run vectors   # regenerates ../../vectors/v0.1.json
+npm run vectors   # regenerates ../../vectors/v0.2.json
 ```
 
-Other implementations should load `vectors/v0.1.json`, reconstruct the context from `context.keys` and `context.trusted_roots`, and assert `expect.decision`, `expect.reason` and `expect.failed_step` for every case.
+Other implementations should load `vectors/v0.2.json`, reconstruct the context from `context.keys` and `context.trusted_roots`, and assert `expect.decision`, `expect.reason` and `expect.failed_step` for every case.
 
 ## Not in this package
 

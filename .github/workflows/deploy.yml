@@ -1,0 +1,50 @@
+name: deploy issuer
+
+# Deploys the issuer function from the commit that was pushed, so what runs is what is in main and not what was on
+# somebody's laptop. Needs one repository secret, SUPABASE_ACCESS_TOKEN (Supabase dashboard → Account → Access tokens).
+# Without it the job says so and does nothing. Database migrations are not applied here; they are applied by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/issuer/supabase/functions/**"
+      - "packages/issuer/scripts/deploy.sh"
+      - "packages/core/src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy-issuer
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: is a token configured?
+        id: token
+        run: |
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then echo "present=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::SUPABASE_ACCESS_TOKEN is not set; nothing deployed. Deploy by hand with npm run deploy in packages/issuer."; fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'yes'
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.present == 'yes'
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        if: steps.token.outputs.present == 'yes'
+        with:
+          version: 2.84.2
+      - name: tests, then deploy
+        if: steps.token.outputs.present == 'yes'
+        run: |
+          (cd packages/core && npm install && npm test)
+          cd packages/issuer && npm install && npm run test:oidc && npm run deploy
+      - name: the deployed issuer is healthy
+        if: steps.token.outputs.present == 'yes'
+        run: |
+          sleep 10
+          curl -sS --max-time 20 https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant/health | grep -q '"ok":true'

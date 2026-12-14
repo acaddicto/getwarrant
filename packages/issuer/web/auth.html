@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="warrant-issuer" content="https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant">
+<title>Signing in · Warrant</title>
+<style>
+body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:#F5F6F9;color:#151A23;display:grid;place-items:center;min-height:100vh}
+main{max-width:440px;padding:32px 24px;text-align:center}
+h1{font-size:20px;font-weight:600;margin:0 0 8px}
+p{margin:0 0 14px;color:#5B6474}
+a{color:#1F3FBF}
+.err{color:#B52F2C}
+@media (prefers-color-scheme:dark){body{background:#0F1218;color:#E8EBF2}p{color:#A4ACBD}a{color:#8EA3FF}.err{color:#F07C78}}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Signing you in…</h1>
+  <p id="msg">One moment.</p>
+</main>
+<script>
+(async () => {
+  // The sign-in provider sends the browser back here with an id token in the URL fragment. It is handed to the
+  // issuer, which checks it and answers with a session; then the page that started the sign-in is reopened.
+  const $ = (id) => document.getElementById(id);
+  const fail = (m) => { $("title").textContent = "Sign-in did not complete"; $("msg").className = "err"; $("msg").textContent = m; const a = document.createElement("p"); a.innerHTML = '<a href="/account">Back to your account</a>'; $("msg").after(a); };
+  const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const BASE = ((LOCAL ? new URLSearchParams(location.search).get("issuer") : "") || document.querySelector('meta[name="warrant-issuer"]').content).replace(/\/$/, "");
+  const frag = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname); // the token does not stay in the address bar or the history
+  let started = null;
+  try { started = JSON.parse(sessionStorage.getItem("warrant.oidc") || "null"); } catch {}
+  sessionStorage.removeItem("warrant.oidc");
+  if (frag.get("error")) return fail(frag.get("error_description") || frag.get("error"));
+  if (!started || !frag.get("id_token")) return fail("This page finishes a sign-in that was started from Warrant. Start again from the page you were on.");
+  if (frag.get("state") !== started.state) return fail("The sign-in that came back is not the one this browser started. Start again.");
+  try {
+    const r = await fetch(BASE + "/auth/oidc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ root: started.root, id_token: frag.get("id_token") }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return fail(j.message || j.error || "The issuer refused the sign-in.");
+    sessionStorage.setItem("warrant.session", j.session);
+    // Only ever back to a path on this site.
+    const back = typeof started.back === "string" && /^\/(?!\/)/.test(started.back) ? started.back : "/account";
+    location.replace(back);
+  } catch (e) { fail("The issuer cannot be reached: " + e.message); }
+})();
+</script>
+</body>
+</html>

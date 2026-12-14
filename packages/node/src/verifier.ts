@@ -14,6 +14,7 @@ import {
   type Mandate,
   type Verdict,
 } from "@getwarrant/core";
+import { verifyJson } from "@getwarrant/core";
 import { IssuerClient } from "./issuer-client.js";
 
 export interface VerifierOptions {
@@ -29,6 +30,12 @@ export interface VerifierOptions {
   minLevel?: (action: Action) => AssuranceLevel;
   /** Extra key resolution (e.g. principal keys known out of band). Consulted after the issuer's keys. */
   keys?: (kid: string) => Uint8Array | undefined;
+  /**
+   * A public https address of this service that the issuer may post revocations to, so a revoked mandate stops being
+   * honoured at once and not when the cached status runs out. Mount `warrantExpress(verifier).revocations` (or call
+   * `acceptRevocation`) there.
+   */
+  revocationHook?: string;
   /** Post a ledger record for every decision (default true). */
   ledger?: boolean;
   /** Clock, injectable for tests. Unix seconds. */
@@ -86,7 +93,30 @@ export class Verifier {
   private registered?: Promise<unknown>;
   /** Register this counterparty's signing key with the issuer, which only accepts ledger records signed by a registered key. Runs once. */
   register(): Promise<unknown> {
-    return (this.registered ??= this.issuer.registerCounterparty(this.counterparty, this.opts.key.kid, b64url(this.opts.key.publicKey)).catch((e) => { this.registered = undefined; throw e; }));
+    return (this.registered ??= this.issuer.registerCounterparty(this.counterparty, this.opts.key.kid, b64url(this.opts.key.publicKey)).then(async (r) => {
+      if (this.opts.revocationHook) {
+        const at = Math.floor(Date.now() / 1000);
+        await this.issuer.setRevocationHook(this.counterparty, this.opts.key.kid, this.opts.revocationHook, at, signJson({ hook: this.opts.revocationHook, id: this.counterparty, at }, this.opts.key.secretKey));
+      }
+      return r;
+    }).catch((e) => { this.registered = undefined; throw e; }));
+  }
+
+  /**
+   * Take a revocation the issuer pushed: { typ: "warrant/revocation", issuer, root, revoked: [ids], at, sig: { kid, value } }.
+   * If it is signed by the issuer and recent, the cached status of that tree is dropped, so the very next check asks
+   * the issuer and is refused. Returns false for anything not signed by the issuer; a forged push can therefore do
+   * no more than cause one extra status read.
+   */
+  async acceptRevocation(body: unknown): Promise<boolean> {
+    const b = body as { typ?: string; issuer?: string; root?: string; revoked?: unknown; at?: number; sig?: { kid?: string; value?: string } };
+    if (!b || b.typ !== "warrant/revocation" || typeof b.root !== "string" || !Array.isArray(b.revoked) || typeof b.sig?.kid !== "string" || typeof b.sig.value !== "string") return false;
+    if (b.issuer !== (await this.issuer.issuerId()) || typeof b.at !== "number" || Math.abs(Date.now() / 1000 - b.at) > 600) return false;
+    const pk = (await this.issuer.resolver([], [b.sig.kid]))(b.sig.kid);
+    const { sig, ...signed } = b;
+    if (!pk || !b.sig.kid.startsWith(b.issuer + "#") || !verifyJson(sig!.value!, signed, pk)) return false;
+    for (const id of [b.root, ...b.revoked]) if (typeof id === "string") this.issuer.forgetStatus(id);
+    return true;
   }
 
   /**
@@ -116,7 +146,8 @@ export class Verifier {
       return { verdict: v, chain };
     }
     const root = chain[0];
-    const issuerKeys = await this.issuer.resolver(chain.map((m) => m.agent.did));
+    const dids = chain.map((m) => m.agent.did);
+    let issuerKeys = await this.issuer.resolver(dids, [root.sig[1]?.kid ?? ""]);
     const keys = (kid: string) => issuerKeys(kid) ?? this.opts.keys?.(kid);
     let confirmedHash: string | undefined;
     if (confirmRef) {
@@ -125,6 +156,7 @@ export class Verifier {
       this.issuer.forgetStatus(root.id); // the reply changed spend; use a fresh status
     }
     const status = await this.issuer.status(root.id);
+    if (!issuerKeys(status.kid)) issuerKeys = await this.issuer.resolver(dids, [status.kid]); // signed by a key newer than our copy of the issuer's keys
     const verdict = verifyAction(
       { chain, action, status },
       {

@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-import { b64url, hashJson, issueStatus, keyPairFromSecret, recordHash, type LedgerRecord } from "@getwarrant/core";
+import { b64url, hashJson, issueStatus, keyPairFromSecret, recordHash, signAction, signJson, verifyJson, type LedgerRecord } from "@getwarrant/core";
 import { buildFarescout, buildTripwise, keys, ISSUER_ID, NOW } from "../../core/test/fixture.ts";
 import { IssuerClient, Verifier, warrantExpress, AgentClient, guardTool, warrantArgs } from "../src/index.ts";
 
@@ -12,13 +12,16 @@ let revoked = false;
 const confirms = new Map<string, "allow" | "confirm" | "deny">();
 
 // A fake issuer: just enough routes for the verifier path.
-let registrations = 0;
+let registrations = 0, statusReads = 0;
+const hooks: any[] = [];
+let issuerKeys = [keys.issuer], statusKey = keys.issuer;
 const fakeFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
   const p = url.pathname;
   const j = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  if (p.endsWith("/.well-known/warrant.json")) return j(200, { issuer: ISSUER_ID, spec: "warrant/0.1", keys: [{ kid: keys.issuer.kid, alg: "EdDSA", public_key: b64url(keys.issuer.publicKey) }], endpoints: {} });
-  if (p.includes("/r/")) return j(200, issueStatus({ id: tripwise.id, status: revoked ? "revoked" : "active", spent: ledger.filter((r) => r.decision === "allow").reduce((a, r) => a + (r.action.amount ?? 0), 0), asof: NOW, ttl: 30 }, keys.issuer));
+  if (p.endsWith("/.well-known/warrant.json")) return j(200, { issuer: ISSUER_ID, spec: "warrant/0.2", keys: issuerKeys.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: b64url(k.publicKey) })), endpoints: {} });
+  if (p.endsWith("/counterparties/hook")) { hooks.push(JSON.parse(String(init?.body))); return j(201, {}); }
+  if (p.includes("/r/")) { statusReads++; return j(200, issueStatus({ id: tripwise.id, status: revoked ? "revoked" : "active", spent: ledger.filter((r) => r.decision === "allow").reduce((a, r) => a + (r.action.amount ?? 0), 0), asof: NOW, ttl: 30 }, statusKey)); }
   if (p.includes("/agents/")) {
     const did = decodeURIComponent(p.split("/agents/")[1]);
     const k = Object.values(keys).find((k) => k.kid.startsWith(did + "#"));
@@ -125,5 +128,43 @@ describe("mcp guard", () => {
     expect(ok.pnr).toBe("ABC123");
     const bad = { flight: "SQ529", fare: 70000 };
     await expect(tool({ ...bad, _warrant: warrantArgs([tripwise, farescout], bad, (h) => farescoutAgent.sign(h, "iata:SQ")) })).rejects.toMatchObject({ code: "over_limit" });
+  });
+});
+
+describe("revocation push and issuer key rotation", () => {
+  const v = new Verifier({ issuer: new IssuerClient("https://issuer.test", { fetch: fakeFetch }), counterparty: "iata:SQ", key: keys.airline, trustedRoots: { "eudi-wallet": keys.root.publicKey }, now: () => NOW, ledger: false, revocationHook: "https://sq.example/warrant/revocations" });
+  const act = (n: number) => { const hash = hashJson({ push: n }); return { type: "travel:book_flight", amount: 100, ccy: "USD", counterparty: "iata:SQ", hash, ...signAction(hash, keys.farescout, "iata:SQ") }; };
+  const push = (by = keys.issuer, over: object = {}) => { const body = { typ: "warrant/revocation", issuer: ISSUER_ID, root: tripwise.id, revoked: [tripwise.id, farescout.id], at: Math.floor(Date.now() / 1000), ...over }; return { ...body, sig: { kid: by.kid, value: signJson(body, by.secretKey) } }; };
+
+  it("registers its hook, signed, when it registers its key", async () => {
+    await v.register();
+    expect(hooks.at(-1).url).toBe("https://sq.example/warrant/revocations");
+    expect(verifyJson(hooks.at(-1).sig, { hook: hooks.at(-1).url, id: "iata:SQ", at: hooks.at(-1).at }, keys.airline.publicKey)).toBe(true);
+  });
+  it("a pushed revocation ends a cached allow at once; a forged or stale push is ignored", async () => {
+    revoked = false;
+    expect((await v.check([tripwise, farescout], act(1))).verdict.decision).toBe("allow");
+    revoked = true; // the issuer now says revoked, but this verifier still holds a status that says active
+    expect((await v.check([tripwise, farescout], act(2))).verdict.decision).toBe("allow");
+    expect(await v.acceptRevocation(push(keys.rogue))).toBe(false);
+    expect(await v.acceptRevocation(push({ ...keys.rogue, kid: keys.issuer.kid }))).toBe(false);
+    expect(await v.acceptRevocation(push(keys.issuer, { at: Math.floor(Date.now() / 1000) - 3600 }))).toBe(false);
+    expect((await v.check([tripwise, farescout], act(3))).verdict.decision).toBe("allow");
+    expect(await v.acceptRevocation(push())).toBe(true);
+    const after = await v.check([tripwise, farescout], act(4));
+    expect([after.verdict.decision, after.verdict.reason]).toEqual(["deny", "revoked"]);
+    revoked = false;
+  });
+  it("follows the issuer to a new key: old mandates still verify, status is signed by the new key", async () => {
+    const fresh = new Verifier({ issuer: new IssuerClient("https://issuer.test", { fetch: fakeFetch }), counterparty: "iata:SQ", key: keys.airline, trustedRoots: { "eudi-wallet": keys.root.publicKey }, now: () => NOW, ledger: false });
+    expect((await fresh.check([tripwise, farescout], act(5))).verdict.decision).toBe("allow"); // discovery cached with k1 only
+    issuerKeys = [keys.issuerNext, keys.issuer]; statusKey = keys.issuerNext;
+    fresh.issuer.forgetStatus(tripwise.id);
+    expect((await fresh.check([tripwise, farescout], act(6))).verdict.decision).toBe("allow");
+    // An issuer that disowns the old key takes its mandates with it.
+    issuerKeys = [keys.issuerNext];
+    const gone = new Verifier({ issuer: new IssuerClient("https://issuer.test", { fetch: fakeFetch }), counterparty: "iata:SQ", key: keys.airline, trustedRoots: { "eudi-wallet": keys.root.publicKey }, now: () => NOW, ledger: false });
+    expect((await gone.check([tripwise, farescout], act(7))).verdict.reason).toBe("bad_signature");
+    issuerKeys = [keys.issuer]; statusKey = keys.issuer;
   });
 });

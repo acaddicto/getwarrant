@@ -18,7 +18,8 @@ web/                                     the static site for getwarrant.dev (Clo
 web/consent.html                         the consent page, exported by scripts/export-consent.ts with the issuer pinned
 web/_redirects, web/_headers             /consent/<request_id> → the page; CSP, no framing, no caching of consent
 web/account.html                         the principal dashboard: mandates, ledger, revoke, pending confirms, passkeys
-web/index.html, web/404.html             placeholder landing page and not-found page
+web/auth.html                            where a sign-in provider sends the browser back
+web/index.html, web/404.html             landing page and not-found page
 scripts/e2e.ts                           full Tripwise walk against a deployed instance (software-key principal)
 scripts/consent-browser.ts               drives the real consent page in Chromium with a virtual passkey
 ```
@@ -26,8 +27,8 @@ scripts/consent-browser.ts               drives the real consent page in Chromiu
 ## Setup (once per project)
 
 1. Apply `0001_init.sql`.
-2. Expose the schema to PostgREST: `alter role authenticator set pgrst.db_schemas = 'public, graphql_public, warrant'; notify pgrst, 'reload config'; notify pgrst, 'reload schema';` (the second notify matters; without it queries return empty until the cache refreshes). This role setting was lost in a Postgres upgrade in December 2026; adding `warrant` to the exposed schemas in the project's API settings is the durable way.
-3. Set the function secret `WARRANT_ISSUER_SECRET` to 32 random bytes, base64url (`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`). The issuer key pair is derived from it; rotating it changes the issuer `kid`. Optional: `WARRANT_ISSUER_DID`, `WARRANT_PUBLIC_BASE`, `WARRANT_CONSENT_BASE`; they default to the project's own host.
+2. Expose the `warrant` schema through the Data API: `supabase config push --project-ref <ref>` and answer yes to the **api** section only (`supabase/config.toml` lists the schemas; say no to auth and anything else it offers). This is the project's own API setting and survives Postgres upgrades. The older way, `alter role authenticator set pgrst.db_schemas = …`, was wiped by an upgrade in December 2026 and took the issuer down.
+3. Set the function secret `WARRANT_ISSUER_SECRET` to 32 random bytes, base64url (`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`). The issuer key pair is derived from it (see Rotating the issuer key). Optional: `WARRANT_STATUS_TTL` (seconds a status may be cached, default 30), `WARRANT_ISSUER_DID`, `WARRANT_PUBLIC_BASE`, `WARRANT_CONSENT_BASE`; they default to the project's own host.
 4. Seed at least one identity root. For development there is a `demo-wallet` root whose private key the e2e script derives from a fixed seed; remove it before anything real touches the instance:
 
 ```sql
@@ -53,13 +54,52 @@ WARRANT_BASE=https://<ref>.supabase.co/functions/v1/warrant npx tsx scripts/cons
 
 It serves `web/consent.html` on localhost (or uses the host in `WARRANT_PAGE`), opens it in headless Chromium with a CDP virtual authenticator, signs in with `demo-wallet`, creates a passkey, lowers the cap, approves, and then has a counterparty verify the resulting ES256/WebAuthn hop 0 with the core verifier alone. Needs Playwright with a Chromium build.
 
-## Auth model (v0.1)
+## Going to production
+
+The issuer is in development mode for exactly as long as the `demo-wallet` row is in `warrant.roots`. In that mode anyone can sign in under any name, pages may be served from localhost, and agents and counterparties that have not proved their domain are accepted. To leave it:
+
+1. **Add a real sign-in provider** (below) and sign in through it once to see that it works.
+2. **Have each agent and counterparty publish its key** on its own domain, or approve the name by hand (below).
+3. **Delete the demo root**: `delete from warrant.roots where id = 'demo-wallet';`. Its sessions stop working at once, and so do the scripts in this repository that sign in through it (`e2e`, `consent-browser`, everything in `demo/`); point those at a separate development project.
+
+### Adding a sign-in provider
+
+Any OpenID Connect provider that can return an id token straight to the browser works (Google, Microsoft Entra, Okta, Auth0). At the provider, register a web application with the redirect address `https://getwarrant.dev/auth` and the implicit id-token flow enabled, and copy its client id; no client secret is used. Then:
+
+```sql
+insert into warrant.roots (id, kid, public_key, kind, max_level, label, oidc)
+values ('google', 'google:bridge-1', '', 'oidc', 'low', 'Google',
+        '{"issuer": "https://accounts.google.com", "client_id": "<client id>"}');
+```
+
+The issuer fills in `public_key` itself (a key derived from its own secret, with which it vouches for sign-ins through that provider) and the pages show a "Continue with Google" button. `max_level` is what you are prepared to say the provider established: an email login is `low`, and by default counterparties refuse to let a `low` principal spend. Use `substantial` only for a provider that really checks who the person is (a company directory, a KYC service). Counterparties must add the root's public key from `GET /roots` to the roots they trust.
+
+The flow: the page asks `POST /auth/oidc/start` for the provider's address and a one-time nonce, the provider returns an id token to `/auth` in the URL fragment, and `POST /auth/oidc` checks it (signature against the provider's keys, issuer, audience, expiry, nonce) and answers with a session. `npm run test:oidc` exercises that check offline against a made-up provider.
+
+### Approving a counterparty name that has no domain
+
+`api:<hostname>` names prove themselves. A name such as `iata:SQ` cannot, so in production it works only if you approve it:
+
+```sql
+insert into warrant.counterparty_keys (kid, counterparty, public_key, verified_at, verified_host, approved_by)
+values ('<their key id>', 'iata:SQ', '<their base64url Ed25519 public key>', now(), 'operator', '<your name>');
+```
+
+### Rotating the issuer key
+
+Set a new `WARRANT_ISSUER_SECRET`, set `WARRANT_ISSUER_KID` to a fragment not used before (`k2`), and add the old key to `WARRANT_ISSUER_RETIRED` as `k1:<old public key>` (comma separated if there are several; the public key is in the discovery document before you rotate). Mandates the old key co-signed keep verifying; statuses and new mandates are signed by the new key, and verifiers follow through the discovery document. Leaving the old key out of `WARRANT_ISSUER_RETIRED` disowns it and every mandate it signed. Bridged sign-in keys are derived from the secret too, so they change with it: counterparties have to pick up the new root keys from `GET /roots`, and mandates issued under the old root key stop verifying. Rotate when few long mandates are outstanding.
+
+### Watching it
+
+`GET /health` answers 200 only when the database can be read. `.github/workflows/uptime.yml` asks every half hour and fails (which emails the repository owner) when the issuer or the site is down. A request that cannot reach the database is answered `503 unavailable`, never with an empty result.
+
+## Auth model
 
 | Caller | How |
 | --- | --- |
-| Principal | `Authorization: Warrant-Principal <root assertion token>`. The assertion is the login; its `aud` must be this issuer. |
+| Principal | `Authorization: Warrant-Principal <session token>`. A session comes from a sign-in (`POST /auth/oidc`, or `POST /dev/assertion` in development), lasts an hour and ends with `POST /session/end` (`{ "everywhere": true }` ends all of the principal's sessions). A root assertion token issued directly by an accepted root is also accepted in place of a session. |
 | Agent | Signs each request body with a key registered at `POST /agents`. Anyone may register, but only a key the agent's domain publishes is marked verified (below). |
-| Counterparty | No auth to post ledger records; the record must carry the acting agent's signature over the action hash and the verifier's signature over the record. |
+| Counterparty | Signs its ledger records, hosted verification calls and hook registration with a key registered at `POST /counterparties`. |
 
 ## Agent verification
 
@@ -71,13 +111,17 @@ An agent identified as `did:web:<hostname>` proves it controls that hostname by 
 
 `POST /agents` fetches that document (https only, no redirects, 4 second limit) and marks the key verified when it is listed; the operator name then comes from the document, not from the caller. The consent page shows a verified agent by its domain and an unverified one with a warning and no name of its own. A key id that is already registered can only be given a different key by the domain. While the `demo-wallet` root is seeded, unverified agents may still file requests; once it is removed they are refused with `agent_unverified`.
 
+The proof is read again once a day when the key is used. A key the domain has stopped publishing loses its verification immediately; if the domain cannot be reached the last answer stands for a week. In production `GET /agents/:did` lists only keys that are verified now.
+
 ## Counterparty keys
 
 A counterparty registers the key it signs with at `POST /counterparties { id, kid, public_key }`. `api:<hostname>` identifiers are verified against `https://<hostname>/.well-known/warrant-counterparty.json` (`{ "id": "api:example.com", "keys": [{ "kid": "...", "public_key": "<base64url Ed25519>" }] }`); other schemes such as `iata:` stay unverified. Without the domain's word a name keeps the first key registered for it. The issuer refuses a ledger record not signed by a registered key of the counterparty it names, and a hosted `/verify` call for a counterparty that has a key must carry `auth: { kid, at, sig }` over `{ verify: <action hash>, counterparty, at }`. While the `demo-wallet` root is seeded unverified counterparties are accepted; once it is removed they are refused with `counterparty_unverified`.
 
-Deploy with `npm run deploy` (needs `supabase login` once): it copies the core library next to the function and uploads this working tree, so nothing is fetched from GitHub. `deno.json` keeps a pinned GitHub import only as a fallback for other deploy methods.
+**Revocation push.** A counterparty can ask to be told the moment a mandate is revoked: `POST /counterparties/hook { id, kid, url, at, sig }` with `sig` over `{ hook: url, id, at }`. The address must be https on a public hostname (for `api:<hostname>`, on that hostname or a subdomain). On revoke the issuer posts a signed `{ typ: "warrant/revocation", issuer, root, revoked, at, sig }` to every registered counterparty the mandate's scope covers, once, and notes the result in `warrant.counterparty_hooks`. In Node: `new Verifier({ …, revocationHook: "https://…" })` and mount `warrantExpress(verifier).revocations` there. In Python: `await verifier.set_revocation_hook(url)` and route the address to `verifier.accept_revocation(body)`.
 
-The issuer records one allow per signed action in a tree (`409 replayed` on the second), a confirmation can be redeemed once (`POST /confirm/:ref/redeem`), and agents sign the token poll (`Warrant-Agent: <kid>:<unix seconds>:<sig over {poll, at}>`).
+Deploy with `npm run deploy` (needs `supabase login` once), or let `.github/workflows/deploy.yml` do it from the pushed commit once the repository has a `SUPABASE_ACCESS_TOKEN` secret: it copies the core library next to the function and uploads this working tree, so nothing is fetched from GitHub. `deno.json` keeps a pinned GitHub import only as a fallback for other deploy methods.
+
+The issuer records one allow per signed action in a tree (`409 replayed` on the second, and writes a refusal record of its own so the principal sees the attempt), a confirmation can be redeemed once (`POST /confirm/:ref/redeem`), and agents sign the token poll (`Warrant-Agent: <kid>:<unix seconds>:<sig over {poll, at}>`).
 
 ## Principal keys and the consent page
 
@@ -113,7 +157,7 @@ Localhost is accepted as a page origin only while the `demo-wallet` root is seed
 
 ## Dashboard
 
-`/account` on the static site. Sign in, then: every mandate with its spend, terms, sub-agents and ledger; revoke; download the signed export; confirmations waiting for an answer; passkeys, with one per device and the option to add or remove them. A principal may hold several passkeys; the consent page signs with the one made in the current browser and offers to create one if the device has none.
+`/account` on the static site. Sign in, then: every mandate with its spend, terms, sub-agents and ledger; revoke; download the signed export; confirmations waiting for an answer; passkeys, with one per device and the option to add or remove them. A principal may hold several passkeys; the consent page signs with the one made in the current browser and offers to create one if the device has none. A confirmation can be answered with any of them, so a lost device is recovered by signing in again and creating a passkey on the new one.
 
 ## Not here yet
 

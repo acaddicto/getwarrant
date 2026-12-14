@@ -139,6 +139,7 @@ export function verifyAction(input: VerifyInput, ctx: VerifyContext): Verdict {
   const a = parsed.assertion;
   if (a.root !== root.principal.root || a.sub !== root.principal.sub) return fail(2, "Principal binding", "assertion does not name this principal", "principal_unverified");
   if (ctx.issuerId && a.aud !== ctx.issuerId) return fail(2, "Principal binding", `assertion scoped to ${a.aud}, not ${ctx.issuerId}`, "principal_unverified");
+  if (!Number.isFinite(a.exp) || !(a.level in LEVEL)) return fail(2, "Principal binding", "assertion carries no expiry or no known assurance level", "principal_unverified");
   if (a.exp + CLOCK_SKEW_S < ctx.now) return fail(2, "Principal binding", "assertion expired", "principal_unverified");
   const need = (ctx.minLevel ?? defaultMinLevel)(action);
   if (LEVEL[a.level] < LEVEL[need]) return fail(2, "Principal binding", `assurance ${a.level} below required ${need}`, "principal_unverified");
@@ -147,8 +148,10 @@ export function verifyAction(input: VerifyInput, ctx: VerifyContext): Verdict {
   // ---- 3. Status and validity window ------------------------------------
   const st = status.status;
   const issuerKid = root.sig[1].kid;
-  if (status.kid !== issuerKid) return fail(3, "Status", "status not signed by the mandate's issuer", "stale");
-  const issuerPk = ctx.keys(issuerKid);
+  // The issuer may have rotated its key since the mandate was signed: any key of the same issuer identifier that the
+  // resolver still vouches for may sign the status.
+  if (typeof status.kid !== "string" || status.kid.split("#")[0] !== issuerKid.split("#")[0]) return fail(3, "Status", "status not signed by the mandate's issuer", "stale");
+  const issuerPk = ctx.keys(status.kid);
   if (!issuerPk || !verifyStatusSignature(status, issuerPk)) return fail(3, "Status", "status signature does not verify", "stale");
   if (st.id !== root.id) return fail(3, "Status", `status is for ${st.id}, not tree root ${root.id}`, "stale");
   if (st.ttl > MAX_STATUS_TTL_S) return fail(3, "Status", `ttl ${st.ttl} exceeds ${MAX_STATUS_TTL_S}`, "stale");

@@ -1,6 +1,6 @@
 {
   "name": "@getwarrant/issuer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Hosted Warrant issuer: consent, signing, status, ledger, revocation. Supabase Edge Function + Postgres.",
   "type": "module",
@@ -8,7 +8,8 @@
     "check": "cd supabase/functions/warrant && npx -y deno@2.1.4 check --config deno.local.json index.ts",
     "e2e": "tsx scripts/e2e.ts",
     "site": "tsx scripts/export-consent.ts",
-    "deploy": "sh scripts/deploy.sh"
+    "deploy": "sh scripts/deploy.sh",
+    "test:oidc": "tsx scripts/oidc.test.ts"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

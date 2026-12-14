@@ -1,4 +1,4 @@
-// Warrant issuer v0.1 — a single Supabase Edge Function that serves the issuer API.
+// Warrant issuer v0.2 — a single Supabase Edge Function that serves the issuer API.
 // Routes are relative to the function's public base, e.g. https://<ref>.supabase.co/functions/v1/warrant
 //
 //   GET  /.well-known/warrant.json         issuer identity, keys, endpoints
@@ -22,7 +22,12 @@
 //   DELETE /passkeys/:credential_id        forget a passkey; mandates it already signed stay valid   (principal auth)
 //   GET  /confirmations                    confirms waiting for this principal                        (principal auth)
 //   GET  /consent/:request_id              redirects to the consent page, which is hosted as a static site
-//   POST /dev/assertion                    { sub } → a demo-wallet root assertion; only while the demo-wallet root is seeded
+//   POST /dev/assertion                    { sub } → a demo-wallet sign-in; only while the demo-wallet root is seeded
+//   POST /auth/oidc/start                  { root } → where to send the browser to sign in with that provider
+//   POST /auth/oidc                        { root, id_token } → a session, once the provider's id token checks out
+//   POST /session/end                      sign out; { everywhere: true } ends every session of the principal (principal auth)
+//   POST /counterparties/hook              { id, kid, url, at, sig } → where to push revocations for that counterparty
+//   GET  /health                           200 when the issuer can reach its database, 503 otherwise
 //   POST /mandates                         agent registers a sub-mandate it issued            { token }
 //   GET  /mandates                         principal's mandates                                (principal auth)
 //   GET  /mandates/:id                     one mandate with status and ledger summary          (principal auth)
@@ -36,12 +41,16 @@
 //   POST /confirm/:ref/redeem              counterparty uses up an allowed confirm, once { kid, sig over {redeem: ref} }
 //   POST /confirm/:ref/reply               principal answers { reply: "allow"|"deny", sig }     (principal auth)
 //
-// Auth: principals authenticate with `Authorization: Warrant-Principal <root assertion token>`.
+// Auth: principals authenticate with `Authorization: Warrant-Principal <session token>` (from a sign-in), or with a
+// root assertion token issued directly by a root this issuer accepts.
 // Agents sign their requests with a registered key, including the token poll (Warrant-Agent: <kid>:<at>:<sig>).
 // Counterparties sign ledger records with a registered key. Status routes are public.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { discover, OidcError, verifyIdToken, type OidcProvider } from "./oidc.ts";
 // "@getwarrant/core" is mapped in deno.json to packages/core/src/index.ts on GitHub, pinned to a commit.
 import {
   b64url,
@@ -76,6 +85,8 @@ import {
   keyPairFromSecret as kpFromSecret,
   issueRootAssertion,
   MAX_DEPTH,
+  SPEC_VERSION,
+  patternCovers,
   type Action,
   type KeyPair,
   type LedgerRecord,
@@ -96,7 +107,17 @@ const env = (k: string, required = true) => {
 const SUPA_HOST = new URL(env("SUPABASE_URL")).host;
 const ISSUER_DID = env("WARRANT_ISSUER_DID", false) || `did:web:${SUPA_HOST}`;
 const PUBLIC_BASE = (env("WARRANT_PUBLIC_BASE", false) || `https://${SUPA_HOST}/functions/v1/warrant`).replace(/\/$/, "");
-const ISSUER_KEY: KeyPair = keyPairFromSecret(`${ISSUER_DID}#k1`, unb64url(env("WARRANT_ISSUER_SECRET")));
+// Key rotation: set a new WARRANT_ISSUER_SECRET, give it a new fragment in WARRANT_ISSUER_KID (k2, k3, …) and list
+// the public half of every earlier key in WARRANT_ISSUER_RETIRED as "<fragment>:<base64url public key>", comma
+// separated. Mandates signed by a retired key keep verifying; leave a key out of the list to disown it.
+const ISSUER_SECRET = unb64url(env("WARRANT_ISSUER_SECRET"));
+const ISSUER_KEY: KeyPair = keyPairFromSecret(`${ISSUER_DID}#${env("WARRANT_ISSUER_KID", false) || "k1"}`, ISSUER_SECRET);
+const RETIRED_KEYS = env("WARRANT_ISSUER_RETIRED", false).split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
+  const i = s.indexOf(":");
+  return { kid: `${ISSUER_DID}#${s.slice(0, i)}`, publicKey: unb64url(s.slice(i + 1)) };
+}).filter((k) => k.publicKey.length === 32 && k.kid !== ISSUER_KEY.kid);
+const STATUS_TTL_S = Math.min(300, Math.max(5, Number(env("WARRANT_STATUS_TTL", false)) || 30));
+const SESSION_S = 3600;
 const CONSENT_BASE = env("WARRANT_CONSENT_BASE", false) || `${PUBLIC_BASE}/consent`;
 // WebAuthn relying party: the host the consent page is served from.
 const RP_ID = env("WARRANT_RP_ID", false) || new URL(CONSENT_BASE).hostname;
@@ -105,7 +126,25 @@ const WEBAUTHN_EXPECT = { origin: WEBAUTHN_ORIGIN, rpId: RP_ID };
 // Extra origins allowed to host the consent page (comma-separated), e.g. https://getwarrant.dev
 const ALLOWED_ORIGINS = env("WARRANT_ALLOWED_ORIGINS", false).split(",").map((s) => s.trim()).filter(Boolean);
 
-const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { db: { schema: "warrant" }, auth: { persistSession: false } });
+// A request that could not reach the database must not be answered as if the database were empty. Every database
+// call goes through this fetch; a failure is noted against the request in flight and the response becomes a 503.
+const inFlight = new AsyncLocalStorage<{ dbFailed: boolean }>();
+const dbFailed = () => { const c = inFlight.getStore(); if (c) c.dbFailed = true; };
+const dbFetch: typeof fetch = async (input, init) => {
+  let r: Response;
+  try { r = await fetch(input, init); } catch (e) { dbFailed(); throw e; }
+  if (r.status >= 500) dbFailed();
+  else if (r.status === 406 || r.status === 404) {
+    // PGRST106: the warrant schema is not exposed. PGRST202/205: a function or table is missing (migration not applied).
+    const j = await r.clone().json().catch(() => null);
+    if (["PGRST106", "PGRST202", "PGRST205"].includes(j?.code)) dbFailed();
+  }
+  return r;
+};
+const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { db: { schema: "warrant" }, auth: { persistSession: false }, global: { fetch: dbFetch } });
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+/** Let work finish after the response has gone out, where the runtime allows it. */
+const background = (p: Promise<unknown>) => { try { EdgeRuntime!.waitUntil(p); } catch { /* not on the edge runtime: the promise simply runs */ } };
 
 // ---------- helpers ---------------------------------------------------------
 class HttpError extends Error {
@@ -151,9 +190,36 @@ async function principalPasskeys(p: PrincipalCtx) {
   return data ?? [];
 }
 
+/**
+ * The key this issuer vouches with for a provider it bridges (an OpenID Connect root). Derived from the issuer
+ * secret, so there is nothing more to store or lose; the public half is written to the root's row.
+ */
+function bridgeKey(rootId: string): KeyPair {
+  const pre = new TextEncoder().encode(`warrant-root|${rootId}|`);
+  const seed = new Uint8Array(pre.length + ISSUER_SECRET.length);
+  seed.set(pre, 0); seed.set(ISSUER_SECRET, pre.length);
+  return keyPairFromSecret(`${rootId}:bridge-1`, sha256(seed));
+}
+/** Fills in the key of a bridged root the operator has just added. */
+async function withBridgeKey(root: any) {
+  if (!root?.oidc) return root;
+  const k = bridgeKey(root.id), pub = b64url(k.publicKey);
+  if (root.public_key !== pub || root.kid !== k.kid) {
+    await db.from("roots").update({ public_key: pub, kid: k.kid }).eq("id", root.id);
+    root = { ...root, public_key: pub, kid: k.kid };
+  }
+  return root;
+}
 async function trustedRoot(rootId: string) {
   const { data } = await db.from("roots").select("*").eq("id", rootId).maybeSingle();
-  return data;
+  return withBridgeKey(data);
+}
+const sha256Hex = (s: string) => [...sha256(new TextEncoder().encode(s))].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function startSession(root: string, sub: string, level: string, display: string | null) {
+  const token = "wps_" + randomB64();
+  const { error } = await db.from("sessions").insert({ id: sha256Hex(token), principal_root: root, principal_sub: sub, level, display, expires_at: new Date(Date.now() + SESSION_S * 1000).toISOString() });
+  if (error) throw new HttpError(500, "db", error.message);
+  return token;
 }
 
 const DEMO_ROOT_KEY = kpFromSecret("demo-wallet:signer-1", new Uint8Array(32).map((_, i) => (i * 11 + 100 * 29) % 256));
@@ -161,6 +227,18 @@ const DEMO_ROOT_KEY = kpFromSecret("demo-wallet:signer-1", new Uint8Array(32).ma
 async function devMode(): Promise<boolean> {
   const root = await trustedRoot("demo-wallet");
   return !!root && root.public_key === b64url(DEMO_ROOT_KEY.publicKey);
+}
+/**
+ * The assertion a mandate carries has to stay valid for as long as the mandate does. For a root this issuer holds
+ * the key of (a bridged provider, the demo wallet) one is written for exactly that long. A principal who came with
+ * an assertion from an outside root keeps it, and the mandate cannot outlive it.
+ */
+async function mandateAssertion(p: PrincipalCtx, exp: number): Promise<{ assertion: string; exp: number }> {
+  const root = await trustedRoot(p.root);
+  const key = root?.oidc ? bridgeKey(p.root) : p.root === "demo-wallet" && (await devMode()) ? DEMO_ROOT_KEY : null;
+  if (key) return { assertion: issueRootAssertion({ root: p.root, sub: p.sub, aud: ISSUER_DID, level: p.level, iat: nowS(), exp: exp + 600 }, key), exp };
+  if (!p.assertionToken || !p.assertionExp) throw new HttpError(403, "principal_unverified", `root ${p.root} must supply its own assertion`);
+  return { assertion: p.assertionToken, exp: Math.min(exp, p.assertionExp) };
 }
 
 /**
@@ -177,11 +255,32 @@ async function webauthnExpect(req: Request): Promise<{ origin: string; rpId: str
   return { origin, rpId: u.hostname };
 }
 
-/** Fixed-window limit per client address on the endpoints anyone can call. Fails open if the counter is unavailable. */
+/** What the pages offer on their sign-in screen. */
+async function signInOptions() {
+  const { data } = await db.from("roots").select("id, kind, max_level, oidc, label");
+  const dev = await devMode();
+  return (data ?? []).filter((r) => r.oidc || (r.id === "demo-wallet" && dev)).map((r) => ({ root: r.id, kind: r.oidc ? "oidc" : "demo", label: r.label ?? r.id, level: r.max_level }));
+}
+
+/**
+ * Where a passkey-signed mandate may have been signed: this issuer's consent origins (and localhost in development).
+ * A signature made on any other page gets expectations it cannot meet.
+ */
+async function mandateOrigin(root: Mandate): Promise<{ origin?: string; rpId?: string } | undefined> {
+  const w = root?.sig?.[0]?.webauthn;
+  if (!w) return undefined;
+  let origin = "", host = "";
+  try { origin = String(JSON.parse(new TextDecoder().decode(unb64url(w.clientDataJSON))).origin); host = new URL(origin).hostname; } catch { /* falls through */ }
+  const ok = origin === WEBAUTHN_ORIGIN || ALLOWED_ORIGINS.includes(origin) || ((host === "localhost" || host === "127.0.0.1") && (await devMode()));
+  return ok ? { origin, rpId: host } : WEBAUTHN_EXPECT;
+}
+
+/** Fixed-window limit per client address. If the counter cannot be read the request is refused, not waved through. */
 async function rateLimit(req: Request, name: string, max: number, windowS = 60) {
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
   const { data, error } = await db.rpc("rate_hit", { p_key: `${name}|${ip}`, p_window_s: windowS, p_max: max });
-  if (!error && data === false) throw new HttpError(429, "rate_limited", `too many ${name} requests; retry in ${windowS}s`);
+  if (error) throw new HttpError(503, "unavailable", "the request counter is unavailable; try again shortly");
+  if (data === false) throw new HttpError(429, "rate_limited", `too many ${name} requests; retry in ${windowS}s`);
 }
 
 /** The host of a did:web identifier, if it is a plain public DNS name (no port, path, IP literal or internal suffix). */
@@ -202,21 +301,59 @@ function didWebHost(did: string): string | null {
 async function proveAgentKey(did: string, kid: string, publicKey: string): Promise<{ host: string; operator: string | null } | null> {
   const host = didWebHost(did);
   if (!host) return null;
-  const doc = await wellKnown(host, "warrant-agent.json");
+  const doc = (await wellKnown(host, "warrant-agent.json")).doc;
   if (doc?.did !== did || !Array.isArray(doc.keys)) return null;
   if (!doc.keys.some((k: any) => k?.kid === kid && k?.public_key === publicKey)) return null;
   return { host, operator: typeof doc.operator === "string" ? doc.operator.slice(0, 80) : null };
 }
 
-async function wellKnown(host: string, file: string): Promise<any> {
+/** doc is null when the host does not publish the file. reachable is false when the host could not be asked at all. */
+async function wellKnown(host: string, file: string): Promise<{ doc: any; reachable: boolean }> {
+  let r: Response;
   try {
-    const r = await fetch(`https://${host}/.well-known/${file}`, { redirect: "error", signal: AbortSignal.timeout(4000), headers: { accept: "application/json" } });
-    if (!r.ok) return null;
-    const text = await r.text();
-    return text.length > 65536 ? null : JSON.parse(text);
+    r = await fetch(`https://${host}/.well-known/${file}`, { redirect: "error", signal: AbortSignal.timeout(4000), headers: { accept: "application/json" } });
   } catch {
-    return null;
+    return { doc: null, reachable: false };
   }
+  if (r.status >= 500 || r.status === 429) return { doc: null, reachable: false };
+  if (!r.ok) return { doc: null, reachable: true };
+  try {
+    const text = await r.text();
+    return { doc: text.length > 65536 ? null : JSON.parse(text), reachable: true };
+  } catch {
+    return { doc: null, reachable: true };
+  }
+}
+
+// A domain proof is good for a day. After that the domain is asked again the next time the key is used: if it no
+// longer lists the key, the key stops being verified at once; if the domain cannot be reached, the last good answer
+// stands for a week and then lapses.
+const RECHECK_MS = 24 * 3600_000, GRACE_MS = 7 * 86400_000;
+const recheckAfter = new Map<string, number>();
+async function fresh(table: "agent_keys" | "counterparty_keys", row: any): Promise<any> {
+  if (!row?.verified_at || !row.verified_host || row.approved_by) return row;
+  const last = new Date(row.checked_at ?? row.verified_at).getTime();
+  if (Date.now() - last < RECHECK_MS || (recheckAfter.get(row.kid) ?? 0) > Date.now()) return row;
+  const agent = table === "agent_keys";
+  const { doc, reachable } = await wellKnown(row.verified_host, agent ? "warrant-agent.json" : "warrant-counterparty.json");
+  const listed = !!doc && (agent ? doc.did === row.did : doc.id === row.counterparty) && Array.isArray(doc.keys) && doc.keys.some((k: any) => k?.kid === row.kid && k?.public_key === row.public_key);
+  if (listed) {
+    const checked_at = new Date().toISOString();
+    await db.from(table).update({ checked_at }).eq("kid", row.kid);
+    return { ...row, checked_at };
+  }
+  if (!reachable && Date.now() - last < GRACE_MS) {
+    recheckAfter.set(row.kid, Date.now() + 5 * 60_000);
+    return row;
+  }
+  await db.from(table).update({ verified_at: null, verified_host: null }).eq("kid", row.kid);
+  return { ...row, verified_at: null, verified_host: null };
+}
+/** An agent's keys as they stand now. Outside development mode only keys whose domain still publishes them count. */
+async function agentKeysFor(did: string): Promise<any[]> {
+  const { data } = await db.from("agent_keys").select("*").eq("did", did);
+  const rows = await Promise.all((data ?? []).map((r) => fresh("agent_keys", r)));
+  return (await devMode()) ? rows : rows.filter((r) => r.verified_at);
 }
 
 /**
@@ -227,14 +364,15 @@ async function wellKnown(host: string, file: string): Promise<any> {
 async function proveCounterpartyKey(id: string, kid: string, publicKey: string): Promise<string | null> {
   const host = id.startsWith("api:") ? didWebHost("did:web:" + id.slice(4)) : null;
   if (!host) return null;
-  const doc = await wellKnown(host, "warrant-counterparty.json");
+  const doc = (await wellKnown(host, "warrant-counterparty.json")).doc;
   if (doc?.id !== id || !Array.isArray(doc.keys)) return null;
   return doc.keys.some((k: any) => k?.kid === kid && k?.public_key === publicKey) ? host : null;
 }
 
 /** A counterparty's registered key, if `kid` belongs to `counterparty` and may be used on this issuer. */
 async function counterpartyKey(counterparty: string, kid: string): Promise<Uint8Array> {
-  const { data: k } = await db.from("counterparty_keys").select("counterparty, public_key, verified_at").eq("kid", kid).maybeSingle();
+  const { data: row } = await db.from("counterparty_keys").select("*").eq("kid", kid).maybeSingle();
+  const k = await fresh("counterparty_keys", row);
   if (!k || k.counterparty !== counterparty) throw new HttpError(401, "counterparty_unknown", `register ${kid} for ${counterparty} at POST /counterparties`);
   if (!k.verified_at && !(await devMode())) throw new HttpError(403, "counterparty_unverified", "publish the key at https://<host>/.well-known/warrant-counterparty.json and register again");
   return unb64url(k.public_key);
@@ -250,12 +388,24 @@ interface PrincipalCtx {
   root: string;
   sub: string;
   level: RootAssertion["level"];
-  assertionToken: string;
+  display: string | null;
+  /** Set when the principal signed in here. */
+  session?: string;
+  /** Set when the principal came with an assertion issued by the root itself. */
+  assertionToken?: string;
+  assertionExp?: number;
 }
 async function requirePrincipal(req: Request): Promise<PrincipalCtx> {
   const h = req.headers.get("authorization") ?? "";
   const m = /^Warrant-Principal\s+(\S+)$/i.exec(h);
-  if (!m) throw new HttpError(401, "principal_required", "Authorization: Warrant-Principal <assertion>");
+  if (!m) throw new HttpError(401, "principal_required", "Authorization: Warrant-Principal <session or assertion>");
+  if (m[1].startsWith("wps_")) {
+    const id = sha256Hex(m[1]);
+    const { data: s } = await db.from("sessions").select("*").eq("id", id).maybeSingle();
+    if (!s || s.ended_at || new Date(s.expires_at).getTime() < Date.now()) throw new HttpError(401, "principal_unverified", "the session has ended; sign in again");
+    if (!(await trustedRoot(s.principal_root))) throw new HttpError(401, "principal_unverified", `root ${s.principal_root} is no longer accepted`);
+    return { root: s.principal_root, sub: s.principal_sub, level: s.level, display: s.display ?? null, session: id };
+  }
   const parsed = parseRootAssertion(m[1]);
   if (!parsed) throw new HttpError(401, "principal_unverified", "assertion unparseable");
   const root = await trustedRoot(parsed.assertion.root);
@@ -263,12 +413,12 @@ async function requirePrincipal(req: Request): Promise<PrincipalCtx> {
   if (!verifyJson(parsed.signature, parsed.assertion, unb64url(root.public_key))) throw new HttpError(401, "principal_unverified", "bad assertion signature");
   if (parsed.assertion.aud !== ISSUER_DID) throw new HttpError(401, "principal_unverified", `assertion audience ${parsed.assertion.aud} is not ${ISSUER_DID}`);
   if (parsed.assertion.exp < nowS()) throw new HttpError(401, "principal_unverified", "assertion expired");
-  return { root: parsed.assertion.root, sub: parsed.assertion.sub, level: parsed.assertion.level, assertionToken: m[1] };
+  return { root: parsed.assertion.root, sub: parsed.assertion.sub, level: parsed.assertion.level, display: null, assertionToken: m[1], assertionExp: parsed.assertion.exp };
 }
 
 async function agentKey(kid: string) {
   const { data } = await db.from("agent_keys").select("*").eq("kid", kid).maybeSingle();
-  return data;
+  return fresh("agent_keys", data);
 }
 
 async function loadMandate(id: string) {
@@ -280,7 +430,7 @@ async function loadMandate(id: string) {
 async function treeStatus(rootRow: any) {
   const expired = rootRow.status === "active" && new Date(rootRow.exp).getTime() < Date.now();
   const status = issueStatus(
-    { id: rootRow.id, status: expired ? "expired" : rootRow.status, spent: Number(rootRow.spent), asof: nowS(), ttl: 30, reason: rootRow.revoke_reason ?? undefined },
+    { id: rootRow.id, status: expired ? "expired" : rootRow.status, spent: Number(rootRow.spent), asof: nowS(), ttl: STATUS_TTL_S, reason: rootRow.revoke_reason ?? undefined },
     ISSUER_KEY,
   );
   return status;
@@ -302,7 +452,10 @@ async function appendRecord(rec: LedgerRecord, rootId: string) {
       throw new HttpError(409, "prev_mismatch", `expected prev ${last?.hash ?? null}`);
     }
     if (error.code === "23505") throw new HttpError(409, "duplicate_ref");
-    if (error.message.includes("duplicate_action")) throw new HttpError(409, "replayed", "this signed action is already recorded for the mandate; an agent repeating an action must describe it differently");
+    if (error.message.includes("duplicate_action")) {
+      await noteRefusal(rec, rootId, "replayed");
+      throw new HttpError(409, "replayed", "this signed action is already recorded for the mandate; an agent repeating an action must describe it differently");
+    }
     if (error.message.includes("over_limit")) throw new HttpError(409, "over_limit", "the tree total would be exceeded; another action was recorded first");
     if (error.message.includes("not_active")) throw new HttpError(409, "revoked", "the mandate is no longer active");
     throw new HttpError(500, "db", error.message);
@@ -313,6 +466,51 @@ async function appendRecord(rec: LedgerRecord, rootId: string) {
     return { ref: rec.ref, seq, hash, issuer_sig: signed.sig.issuer, confirm_ref: ref, poll: `${PUBLIC_BASE}/confirm/${ref}` };
   }
   return { ref: rec.ref, seq, hash, issuer_sig: signed.sig.issuer };
+}
+
+/**
+ * A refused attempt leaves a trace the principal can see: a deny record written and signed by the issuer. One per
+ * action hash per minute, so repeating the attempt cannot be used to fill the ledger.
+ */
+async function noteRefusal(rec: LedgerRecord, rootId: string, reason: "replayed") {
+  try {
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const { data: seen } = await db.from("ledger").select("ref").eq("root_id", rootId).eq("decision", "deny").eq("reason", reason).eq("record->action->>hash", rec.action.hash).gt("at", since).limit(1);
+    if (seen?.length) return;
+    const body = { kind: "refused", reason, attempted_ref: rec.ref, mandate: rec.mandate, hop: rec.hop, agent: rec.agent, counterparty: rec.counterparty, action: rec.action, at: Date.now() };
+    const record = { ...body, sig: { issuer: ISSUER_KEY.kid + ":" + signJson(body, ISSUER_KEY.secretKey) } };
+    for (let i = 0; i < 3; i++) {
+      const { error } = await db.rpc("append_ledger", {
+        p_ref: "led_" + ulid(), p_root_id: rootId, p_mandate_id: rec.mandate.id, p_prev: await lastHash(rootId), p_hash: hashJson(body),
+        p_decision: "deny", p_reason: reason, p_amount: rec.action.amount ?? null, p_counterparty: rec.counterparty, p_record: record, p_at: new Date().toISOString(), p_bump_spend: false,
+      });
+      if (!error || !error.message.includes("prev_mismatch")) return;
+    }
+  } catch (e) {
+    console.error("could not record the refusal", e);
+  }
+}
+
+/** Tell every counterparty that asked to be told, and that this tree may act at, that the tree (or part of it) is revoked. */
+async function pushRevocation(rootId: string, revoked: string[]) {
+  if (!revoked.length) return;
+  const { data: root } = await db.from("mandates").select("mandate").eq("id", rootId).maybeSingle();
+  const { data: hooks } = await db.from("counterparty_hooks").select("counterparty, url");
+  const patterns: string[] = (root?.mandate as Mandate | undefined)?.scope?.counterparties ?? [];
+  const targets = (hooks ?? []).filter((h) => patterns.some((p) => patternCovers(p, h.counterparty)));
+  if (!targets.length) return;
+  const body = { typ: "warrant/revocation", issuer: ISSUER_DID, root: rootId, revoked, at: nowS() };
+  const payload = JSON.stringify({ ...body, sig: { kid: ISSUER_KEY.kid, value: signJson(body, ISSUER_KEY.secretKey) } });
+  await Promise.allSettled(targets.map(async (h) => {
+    let err: string | null = null;
+    try {
+      const r = await fetch(h.url, { method: "POST", redirect: "error", signal: AbortSignal.timeout(4000), headers: { "content-type": "application/json" }, body: payload });
+      if (!r.ok) err = `answered ${r.status}`;
+    } catch (e) {
+      err = (e as Error).message.slice(0, 200);
+    }
+    await db.from("counterparty_hooks").update(err ? { last_error: `${new Date().toISOString()} ${err}` } : { last_ok_at: new Date().toISOString(), last_error: null }).eq("counterparty", h.counterparty);
+  }));
 }
 
 async function lastHash(rootId: string): Promise<string | null> {
@@ -331,17 +529,26 @@ async function route(req: Request, path: string): Promise<Response> {
   if (method === "GET" && path === "/.well-known/warrant.json") {
     return json(200, {
       issuer: ISSUER_DID,
-      spec: "warrant/0.1",
-      keys: [{ kid: ISSUER_KEY.kid, alg: "EdDSA", public_key: b64url(ISSUER_KEY.publicKey) }],
-      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
-      principal_auth: "Authorization: Warrant-Principal <root assertion token>",
+      spec: "warrant/" + SPEC_VERSION,
+      // Every key this issuer stands behind. "retired" keys sign nothing new; mandates they signed stay valid.
+      keys: [{ kid: ISSUER_KEY.kid, alg: "EdDSA", public_key: b64url(ISSUER_KEY.publicKey), status: "current" }, ...RETIRED_KEYS.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: b64url(k.publicKey), status: "retired" }))],
+      status_ttl: STATUS_TTL_S,
+      sign_in: await signInOptions(),
+      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, revocation_hook: `${PUBLIC_BASE}/counterparties/hook`, confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
+      principal_auth: "Authorization: Warrant-Principal <session token | root assertion token>",
       // origins: every page origin a principal's passkey signature may come from. dev_localhost: localhost is accepted too.
       webauthn: { rp_id: RP_ID, origin: WEBAUTHN_ORIGIN, allowed_origins: ALLOWED_ORIGINS, origins: [...new Set([WEBAUTHN_ORIGIN, ...ALLOWED_ORIGINS])], dev_localhost: await devMode(), alg: "ES256", note: "the consent page cannot be served from *.supabase.co (the relay forces text/plain); host it on an allowed origin" },
     });
   }
   if (method === "GET" && path === "/roots") {
-    const { data } = await db.from("roots").select("id, kid, public_key, kind, max_level");
-    return json(200, { roots: data ?? [] });
+    const { data } = await db.from("roots").select("*");
+    const roots = await Promise.all((data ?? []).map(withBridgeKey));
+    return json(200, { roots: roots.map((r) => ({ id: r.id, kid: r.kid, public_key: r.public_key, kind: r.kind, max_level: r.max_level, ...(r.oidc ? { bridged: true, provider: r.oidc.issuer } : {}) })) });
+  }
+  if (method === "GET" && path === "/health") {
+    const { error, count } = await db.from("roots").select("id", { count: "exact", head: true });
+    if (error) throw new HttpError(503, "unavailable", "the database cannot be reached");
+    return json(200, { ok: true, issuer: ISSUER_DID, spec: "warrant/" + SPEC_VERSION, roots: count ?? 0, at: nowS() }, { "cache-control": "no-store" });
   }
 
   // --- consent page ---
@@ -360,15 +567,62 @@ async function route(req: Request, path: string): Promise<Response> {
     const sub = (b.sub ?? "").toString().trim();
     if (!/^[a-zA-Z0-9 ._-]{2,40}$/.test(sub)) throw new HttpError(400, "malformed", "sub: 2-40 chars, letters, digits, space . _ -");
     const t = nowS();
-    const assertion = issueRootAssertion({ root: "demo-wallet", sub: "pw_demo_" + sub.toLowerCase().replace(/\s+/g, "_"), aud: ISSUER_DID, level: "high", iat: t, exp: t + 3600 }, demoKey);
-    return json(200, { assertion, root: "demo-wallet", level: "high", expires_in: 3600, note: "development root; replaced by a real wallet or IdP in production" });
+    const subject = "pw_demo_" + sub.toLowerCase().replace(/\s+/g, "_");
+    const assertion = issueRootAssertion({ root: "demo-wallet", sub: subject, aud: ISSUER_DID, level: "high", iat: t, exp: t + SESSION_S }, demoKey);
+    const session = await startSession("demo-wallet", subject, "high", sub);
+    return json(200, { session, assertion, root: "demo-wallet", level: "high", expires_in: SESSION_S, note: "development root; anyone can type any name. Remove the demo-wallet root before real use." });
+  }
+
+  // --- sign-in through a bridged provider (OpenID Connect) ---
+  if (method === "POST" && path === "/auth/oidc/start") {
+    await rateLimit(req, "sign_in", 30);
+    const b = await body<{ root?: string }>(req);
+    const root = await trustedRoot(String(b.root ?? ""));
+    if (!root?.oidc) throw new HttpError(404, "not_found", "no such sign-in provider");
+    const page = await webauthnExpect(req);
+    const nonce = randomB64();
+    const { error } = await db.from("challenges").insert({ challenge: nonce, purpose: "oidc", principal_root: root.id, principal_sub: page.origin, expires_at: new Date(Date.now() + 10 * 60_000).toISOString() });
+    if (error) throw new HttpError(500, "db", error.message);
+    const ep = await discover(root.oidc.issuer).catch((e) => { throw new HttpError(502, (e as OidcError).code ?? "oidc_unreachable", (e as Error).message); });
+    const u = new URL(ep.authorization_endpoint);
+    // The id token comes back in the page's URL fragment, which never reaches a server or a log.
+    for (const [k, v] of Object.entries({ response_type: "id_token", response_mode: "fragment", client_id: root.oidc.client_id, redirect_uri: `${page.origin}/auth`, scope: "openid email", nonce, prompt: "select_account" })) u.searchParams.set(k, v as string);
+    return json(200, { root: root.id, authorization_url: u.toString(), note: "append &state=<your own random value> and compare it when the browser returns" });
+  }
+  if (method === "POST" && path === "/auth/oidc") {
+    await rateLimit(req, "sign_in", 30);
+    const b = await body<{ root?: string; id_token?: string }>(req);
+    const root = await trustedRoot(String(b.root ?? ""));
+    if (!root?.oidc) throw new HttpError(404, "not_found", "no such sign-in provider");
+    const page = await webauthnExpect(req);
+    let nonce = "";
+    try { nonce = String(JSON.parse(new TextDecoder().decode(unb64url(String(b.id_token).split(".")[1]))).nonce ?? ""); } catch { /* refused below */ }
+    // The nonce was handed out by this issuer for this provider and this page, and is good once.
+    const { data: used } = nonce ? await db.from("challenges").delete().eq("challenge", nonce).eq("purpose", "oidc").eq("principal_root", root.id).select("principal_sub, expires_at") : { data: null };
+    if (!used?.length || used[0].principal_sub !== page.origin || new Date(used[0].expires_at).getTime() < Date.now()) throw new HttpError(401, "bad_token", "this sign-in was not started here, or it has expired or been used");
+    const claims = await verifyIdToken(String(b.id_token), root.oidc as OidcProvider, { nonce }).catch((e) => { throw new HttpError(e instanceof OidcError && e.code !== "bad_token" ? 502 : 401, (e as OidcError).code ?? "bad_token", (e as Error).message); });
+    // A subject that means nothing outside this issuer: the provider's own identifier never appears in a mandate.
+    const subject = "pw_" + b64url(sha256(new TextEncoder().encode(`${claims.iss}|${claims.sub}|${ISSUER_DID}`))).slice(0, 26);
+    const display = (claims.email ?? claims.name ?? null)?.toString().slice(0, 120) ?? null;
+    const session = await startSession(root.id, subject, root.max_level, display);
+    return json(200, { session, root: root.id, sub: subject, level: root.max_level, display, expires_in: SESSION_S });
+  }
+  if (method === "POST" && path === "/session/end") {
+    const p = await requirePrincipal(req);
+    const b = await body<{ everywhere?: boolean }>(req).catch(() => ({} as any));
+    const now = new Date().toISOString();
+    let q = db.from("sessions").update({ ended_at: now }).is("ended_at", null);
+    q = b.everywhere ? q.eq("principal_root", p.root).eq("principal_sub", p.sub) : q.eq("id", p.session ?? "");
+    const { data, error } = await q.select("id");
+    if (error) throw new HttpError(500, "db", error.message);
+    return json(200, { ended: data?.length ?? 0 });
   }
 
   // --- principal: who am I, passkeys ---
   if (method === "GET" && path === "/me") {
     const p = await requirePrincipal(req);
     const w = await webauthnExpect(req);
-    return json(200, { root: p.root, sub: p.sub, level: p.level, issuer: ISSUER_DID, rp_id: w.rpId, passkeys: (await principalPasskeys(p)).filter((k) => k.rp_id === w.rpId) });
+    return json(200, { root: p.root, sub: p.sub, level: p.level, display: p.display ?? p.sub.replace(/^pw_demo_/, ""), issuer: ISSUER_DID, rp_id: w.rpId, passkeys: (await principalPasskeys(p)).filter((k) => k.rp_id === w.rpId) });
   }
   if (method === "POST" && path === "/passkeys/options") {
     const p = await requirePrincipal(req);
@@ -382,7 +636,7 @@ async function route(req: Request, path: string): Promise<Response> {
       publicKey: {
         challenge,
         rp: { id: w.rpId, name: "Warrant" },
-        user: { id: userId, name: `${p.sub}@${p.root}`, displayName: p.sub },
+        user: { id: userId, name: p.display ?? `${p.sub}@${p.root}`, displayName: p.display ?? p.sub },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
         authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
         excludeCredentials: existing.map((k) => ({ type: "public-key", id: k.credential_id })),
@@ -443,14 +697,15 @@ async function route(req: Request, path: string): Promise<Response> {
     if (existing && existing.public_key !== b.public_key && !proof) throw new HttpError(409, "key_exists", `${b.kid} is registered with a different key; publish the new key at https://<host>/.well-known/warrant-agent.json to replace it`);
     if (existing?.verified_at && !proof) return json(200, { did: b.did, kid: b.kid, verified: true, verified_host: existing.verified_host });
     const operator = proof ? proof.operator ?? (typeof b.operator === "string" ? b.operator.slice(0, 80) : null) : typeof b.operator === "string" ? b.operator.slice(0, 80) : null;
-    const { error } = await db.from("agent_keys").upsert({ did: b.did, kid: b.kid, public_key: b.public_key, operator, verified_at: proof ? new Date().toISOString() : null, verified_host: proof?.host ?? null });
+    const { error } = await db.from("agent_keys").upsert({ did: b.did, kid: b.kid, public_key: b.public_key, operator, verified_at: proof ? new Date().toISOString() : null, checked_at: proof ? new Date().toISOString() : null, verified_host: proof?.host ?? null });
     if (error) throw new HttpError(500, "db", error.message);
     return json(201, { did: b.did, kid: b.kid, verified: !!proof, verified_host: proof?.host ?? null, ...(proof ? {} : { note: "unverified: publish this key at https://<did:web host>/.well-known/warrant-agent.json and register again" }) });
   }
   if (method === "GET" && seg[0] === "agents" && seg.length === 2) {
     const did = decodeURIComponent(seg[1]);
-    const { data } = await db.from("agent_keys").select("kid, public_key, operator, verified_at, verified_host").eq("did", did);
-    if (!data?.length) throw new HttpError(404, "not_found", `no keys registered for ${did}`);
+    await rateLimit(req, "keys", 1200);
+    const data = await agentKeysFor(did);
+    if (!data.length) throw new HttpError(404, "not_found", `no keys registered for ${did}`);
     return json(200, { did, operator: data[0].operator, verified: data.every((k) => !!k.verified_at), keys: data.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: k.public_key, verified: !!k.verified_at, verified_host: k.verified_host })) }, { "cache-control": "public, max-age=300" });
   }
 
@@ -471,14 +726,37 @@ async function route(req: Request, path: string): Promise<Response> {
     if (!host && (sameId ?? []).some((k) => k.kid !== b.kid)) throw new HttpError(409, "id_taken", `${b.id} already has a key; only its domain can add another`);
     if (sameKid?.verified_at && !host) return json(200, { id: b.id, kid: b.kid, verified: true, verified_host: sameKid.verified_host });
     if (!host && !(await devMode())) throw new HttpError(403, "counterparty_unverified", "publish the key at https://<host>/.well-known/warrant-counterparty.json and register again");
-    const { error } = await db.from("counterparty_keys").upsert({ kid: b.kid, counterparty: b.id, public_key: b.public_key, verified_at: host ? new Date().toISOString() : null, verified_host: host });
+    const { error } = await db.from("counterparty_keys").upsert({ kid: b.kid, counterparty: b.id, public_key: b.public_key, verified_at: host ? new Date().toISOString() : null, checked_at: host ? new Date().toISOString() : null, verified_host: host });
     if (error) throw new HttpError(500, "db", error.message);
     return json(201, { id: b.id, kid: b.kid, verified: !!host, verified_host: host });
   }
+  if (method === "POST" && path === "/counterparties/hook") {
+    await rateLimit(req, "counterparties", 30);
+    const b = await body<{ id: string; kid: string; url: string | null; at: number; sig: string }>(req);
+    const pk = await counterpartyKey(String(b.id), String(b.kid));
+    if (!Number.isInteger(b.at) || Math.abs(nowS() - b.at) > 300) throw new HttpError(401, "stale", "at is more than five minutes off");
+    if (!verifyJson(String(b.sig), { hook: b.url, id: b.id, at: b.at }, pk)) throw new HttpError(401, "bad_signature", "sig must cover {hook: <url>, id, at}");
+    if (b.url === null) {
+      await db.from("counterparty_hooks").delete().eq("counterparty", b.id);
+      return json(200, { id: b.id, url: null });
+    }
+    let u: URL;
+    try { u = new URL(String(b.url)); } catch { throw new HttpError(400, "malformed", "url"); }
+    // Only a plain public https address: the issuer will post to it, so it must not be steerable at anything internal.
+    const host = didWebHost("did:web:" + u.hostname);
+    if (u.protocol !== "https:" || u.port || u.username || u.password || !host || String(b.url).length > 300) throw new HttpError(400, "malformed", "url must be https://<public host>/<path>, with no port or credentials");
+    const own = b.id.startsWith("api:") ? b.id.slice(4).toLowerCase() : null;
+    if (own && host !== own && !host.endsWith("." + own)) throw new HttpError(400, "malformed", `url must be on ${own} or one of its subdomains`);
+    const { error } = await db.from("counterparty_hooks").upsert({ counterparty: b.id, url: u.toString(), kid: b.kid, last_error: null });
+    if (error) throw new HttpError(500, "db", error.message);
+    return json(201, { id: b.id, url: u.toString() });
+  }
   if (method === "GET" && seg[0] === "counterparties" && seg.length === 2) {
+    await rateLimit(req, "keys", 1200);
     const id = decodeURIComponent(seg[1]);
-    const { data } = await db.from("counterparty_keys").select("kid, public_key, verified_at, verified_host").eq("counterparty", id);
-    if (!data?.length) throw new HttpError(404, "not_found", `no keys registered for ${id}`);
+    const { data: found } = await db.from("counterparty_keys").select("*").eq("counterparty", id);
+    const data = await Promise.all((found ?? []).map((r) => fresh("counterparty_keys", r)));
+    if (!data.length) throw new HttpError(404, "not_found", `no keys registered for ${id}`);
     return json(200, { id, verified: data.every((k) => !!k.verified_at), keys: data.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: k.public_key, verified: !!k.verified_at, verified_host: k.verified_host })) }, { "cache-control": "public, max-age=300" });
   }
 
@@ -531,14 +809,15 @@ async function route(req: Request, path: string): Promise<Response> {
     }
     const may = b.may ? d.scope.may.filter((a: string) => b.may!.includes(a)) : d.scope.may;
     if (may.length === 0) throw new HttpError(400, "malformed", "scope.may cannot be empty");
-    const exp = Math.min(b.exp ?? d.exp ?? t + 7 * 86400, d.exp ?? Infinity, t + 90 * 86400);
+    const asked = Math.min(b.exp ?? d.exp ?? t + 7 * 86400, d.exp ?? Infinity, t + 90 * 86400);
+    const { assertion, exp } = await mandateAssertion(p, asked);
     const max_depth = Math.min(b.max_depth ?? d.delegation.max_depth, d.delegation.max_depth);
     const id = r.mandate_id ?? mandateId();
     const unsigned: Mandate = {
       typ: "warrant/mandate",
-      ver: "0.1",
+      ver: SPEC_VERSION,
       id,
-      principal: { root: p.root, sub: p.sub, key: b.key, assertion: p.assertionToken },
+      principal: { root: p.root, sub: p.sub, key: b.key, assertion },
       agent: { did: d.agent.did, ...(d.agent.runtime ? { runtime: d.agent.runtime } : {}) },
       scope: { may, ...(d.scope.may_not?.length ? { may_not: d.scope.may_not } : {}), counterparties: d.scope.counterparties },
       limits,
@@ -599,6 +878,7 @@ async function route(req: Request, path: string): Promise<Response> {
   }
   // Agents poll the request to collect the token once approved.
   if (method === "GET" && seg[0] === "requests" && seg[2] === "token") {
+    await rateLimit(req, "poll", 240);
     const { data: r } = await db.from("requests").select("state, mandate_id, agent_did").eq("id", seg[1]).maybeSingle();
     if (!r) throw new HttpError(404, "not_found");
     // Only the agent that asked may collect: Warrant-Agent: <kid>:<unix seconds>:<sig over {poll: <request id>, at}>
@@ -615,6 +895,7 @@ async function route(req: Request, path: string): Promise<Response> {
 
   // --- sub-mandates ---
   if (method === "POST" && path === "/mandates") {
+    await rateLimit(req, "mandates", 120);
     const b = await body<{ token: string }>(req);
     let sub: Mandate;
     try { sub = decodeMandate(b.token); } catch (e) { throw new HttpError(400, "malformed", (e as Error).message); }
@@ -631,6 +912,7 @@ async function route(req: Request, path: string): Promise<Response> {
     if (hop.by !== "agent" || hop.did !== parent.agent.did || !hop.kid.startsWith(parent.agent.did + "#")) throw new HttpError(400, "bad_signature", `hop must be signed by ${parent.agent.did}`);
     const key = await agentKey(hop.kid);
     if (!key) throw new HttpError(401, "agent_unknown", `register ${hop.kid} at POST /agents`);
+    if (!key.verified_at && !(await devMode())) throw new HttpError(403, "agent_unverified", `${hop.kid} is not published by its domain`);
     if (!verifyJson(hop.value, signingPayload(sub, sub.sig.length - 1), unb64url(key.public_key))) throw new HttpError(400, "bad_signature");
     const { error } = await db.from("mandates").insert({
       id: sub.id, root_id: parentRow.root_id, parent_id: parent.id, hop: parentRow.hop + 1, agent_did: sub.agent.did,
@@ -693,11 +975,13 @@ async function route(req: Request, path: string): Promise<Response> {
     }
     const { data, error } = await db.rpc("revoke_tree", { p_mandate_id: row.id, p_by: by, p_reason: b.reason ?? null });
     if (error) throw new HttpError(500, "db", error.message);
+    background(pushRevocation(row.root_id, data ?? []));
     return json(200, { revoked: data ?? [], by, at: nowS() });
   }
 
   // --- status & revocation list (public) ---
   if (method === "GET" && seg[0] === "r" && seg.length === 2) {
+    await rateLimit(req, "status", 1200);
     const row = await loadMandate(seg[1]);
     const root = row.root_id === row.id ? row : await loadMandate(row.root_id);
     const s = await treeStatus(root);
@@ -727,10 +1011,12 @@ async function route(req: Request, path: string): Promise<Response> {
     b.action.counterparty = b.counterparty; // the verdict is for the caller's own name, whatever the body claims
     let chain: Mandate[];
     try { chain = b.chain.map((c) => (typeof c === "string" ? decodeMandate(c) : c)); } catch (e) { throw new HttpError(400, "malformed", (e as Error).message); }
-    const { data: agents } = await db.from("agent_keys").select("kid, public_key");
-    const { data: roots } = await db.from("roots").select("id, kid, public_key");
-    const keyMap = new Map<string, Uint8Array>([[ISSUER_KEY.kid, ISSUER_KEY.publicKey]]);
-    for (const a of agents ?? []) keyMap.set(a.kid, unb64url(a.public_key));
+    if (chain.length > MAX_DEPTH + 1) throw new HttpError(400, "malformed", "chain too long");
+    const agents = (await Promise.all([...new Set(chain.map((m) => m.agent?.did).filter((d) => typeof d === "string"))].map(agentKeysFor))).flat();
+    const { data: rootRows } = await db.from("roots").select("*");
+    const roots = await Promise.all((rootRows ?? []).map(withBridgeKey));
+    const keyMap = new Map<string, Uint8Array>([[ISSUER_KEY.kid, ISSUER_KEY.publicKey], ...RETIRED_KEYS.map((k) => [k.kid, k.publicKey] as [string, Uint8Array])]);
+    for (const a of agents) keyMap.set(a.kid, unb64url(a.public_key));
     for (const r of roots ?? []) keyMap.set(r.kid, unb64url(r.public_key));
     const trustedRoots = Object.fromEntries((roots ?? []).map((r) => [r.id, { publicKey: unb64url(r.public_key) }]));
     // A retry of an action the principal has confirmed: allow it once, without a second ledger record.
@@ -747,7 +1033,7 @@ async function route(req: Request, path: string): Promise<Response> {
       const status = await treeStatus(rootRow);
       const verdict = verifyAction(
         { chain, action: b.action, status },
-        { now: nowS(), keys: (kid) => keyMap.get(kid) ?? principalKeyBytes(kid), trustedRoots, issuerId: ISSUER_DID, confirmedHash },
+        { now: nowS(), keys: (kid) => keyMap.get(kid) ?? principalKeyBytes(kid), trustedRoots, issuerId: ISSUER_DID, confirmedHash, webauthn: await mandateOrigin(chain[0]) },
       );
       if (b.record === false) return json(200, { verdict });
       if (confirmedHash && verdict.decision === "allow") {
@@ -773,6 +1059,7 @@ async function route(req: Request, path: string): Promise<Response> {
 
   // --- ledger (counterparties) ---
   if (method === "POST" && seg[0] === "l" && seg.length === 2) {
+    await rateLimit(req, "ledger", 600);
     const rec = await body<LedgerRecord>(req);
     const row = await loadMandate(seg[1]);
     const rootId = row.root_id;
@@ -786,8 +1073,8 @@ async function route(req: Request, path: string): Promise<Response> {
     const v = tagged(rec.sig.verifier);
     if (!verifyJson(v.sig, recordBody(rec), await counterpartyKey(rec.counterparty, v.kid))) throw new HttpError(400, "bad_signature", "sig.verifier does not verify against " + v.kid);
     // The agent's signature must cover this action hash for this counterparty, under a registered key of the acting agent.
-    const { data: akeys } = await db.from("agent_keys").select("kid, public_key").eq("did", acting.agent_did);
-    const agentOk = (akeys ?? []).some((k) => verifyRaw(rec.sig.agent, actionSigningInput(rec.action.hash, rec.counterparty), unb64url(k.public_key)));
+    const akeys = await agentKeysFor(acting.agent_did);
+    const agentOk = akeys.some((k) => verifyRaw(rec.sig.agent, actionSigningInput(rec.action.hash, rec.counterparty), unb64url(k.public_key)));
     if (!agentOk) throw new HttpError(400, "bad_signature", `sig.agent does not verify for this action at ${rec.counterparty} against any registered key of ${acting.agent_did}`);
     if (!["allow", "confirm", "deny"].includes(rec.decision)) throw new HttpError(400, "malformed", "decision");
     if (rec.decision === "allow" && rec.action.amount !== undefined) {
@@ -800,6 +1087,7 @@ async function route(req: Request, path: string): Promise<Response> {
 
   // --- confirmations ---
   if (method === "GET" && seg[0] === "confirm" && seg.length === 2) {
+    await rateLimit(req, "confirm", 600);
     const { data: c } = await db.from("confirmations").select("ref, state, mandate_id, action_type, amount, counterparty, action_hash, replied_at, expires_at, reply_sig").eq("ref", seg[1]).maybeSingle();
     if (!c) throw new HttpError(404, "not_found");
     if (c.state === "pending" && new Date(c.expires_at).getTime() < Date.now()) {
@@ -826,14 +1114,23 @@ async function route(req: Request, path: string): Promise<Response> {
     if (row.principal_root !== p.root || row.principal_sub !== p.sub) throw new HttpError(403, "forbidden");
     if (c.state !== "pending") throw new HttpError(409, "already_answered", c.state);
     if (new Date(c.expires_at).getTime() < Date.now()) throw new HttpError(410, "expired");
-    const b = await body<{ reply: "allow" | "deny"; sig: unknown }>(req);
+    const b = await body<{ reply: "allow" | "deny"; sig: unknown; credential_id?: string }>(req);
     if (b.reply !== "allow" && b.reply !== "deny") throw new HttpError(400, "malformed", "reply");
     const m = row.mandate as Mandate;
     const sig = asSignature(b.sig);
-    const keyInfo = publicKeyFromKid(m.principal.key);
+    // The answer is signed by the key on the mandate or, when that device is gone, by any passkey the principal holds
+    // now. A new passkey can only be added by someone the identity root has just signed in, so losing a device costs
+    // a fresh sign-in and a new passkey, not the mandate.
+    let replyKid = m.principal.key;
+    if (b.credential_id) {
+      const held = (await principalPasskeys(p)).find((k) => k.credential_id === b.credential_id);
+      if (!held) throw new HttpError(403, "unknown_passkey", "that passkey is not registered to you");
+      replyKid = held.kid;
+    }
+    const keyInfo = publicKeyFromKid(replyKid);
     if (!sig || !keyInfo) throw new HttpError(400, "malformed", "sig");
     const signedBody = { confirm: c.ref, mandate: c.mandate_id, action_hash: c.action_hash, amount: c.amount, reply: b.reply };
-    if (sig.alg !== keyInfo.alg || !verifySignatureEntry({ by: "principal", kid: m.principal.key, ...sig }, signedBody, keyInfo.publicKey, await webauthnExpect(req)))
+    if (sig.alg !== keyInfo.alg || !verifySignatureEntry({ by: "principal", kid: replyKid, ...sig }, signedBody, keyInfo.publicKey, await webauthnExpect(req)))
       throw new HttpError(400, "bad_signature", "sig must cover " + canonicalize(signedBody) + (keyInfo.alg === "ES256" ? " (WebAuthn challenge = base64url(sha256 of that))" : ""));
     const replySigStored = typeof b.sig === "string" ? b.sig : JSON.stringify(sig);
     if (b.reply === "allow" && c.amount !== null) {
@@ -842,7 +1139,7 @@ async function route(req: Request, path: string): Promise<Response> {
         p_ref: "led_" + ulid(), p_root_id: c.root_id, p_mandate_id: c.mandate_id,
         p_prev: await lastHash(c.root_id),
         p_hash: hashJson({ confirm: c.ref, reply: "allow", sig: replySigStored }), p_decision: "allow", p_reason: null, p_amount: c.amount, p_counterparty: c.counterparty,
-        p_record: { kind: "confirm_reply", confirm: c.ref, ledger_ref: c.ledger_ref, reply: "allow", principal_sig: replySigStored, at: Date.now() }, p_at: new Date().toISOString(), p_bump_spend: true,
+        p_record: { kind: "confirm_reply", confirm: c.ref, ledger_ref: c.ledger_ref, reply: "allow", principal_kid: replyKid, principal_sig: replySigStored, at: Date.now() }, p_at: new Date().toISOString(), p_bump_spend: true,
       });
       if (led) {
         if (led.message.includes("over_limit")) throw new HttpError(409, "over_limit", "allowing this would take the mandate over its total");
@@ -851,7 +1148,7 @@ async function route(req: Request, path: string): Promise<Response> {
         throw new HttpError(500, "db", led.message);
       }
     }
-    const { error } = await db.from("confirmations").update({ state: b.reply, reply_sig: replySigStored, replied_at: new Date().toISOString() }).eq("ref", c.ref).eq("state", "pending");
+    const { error } = await db.from("confirmations").update({ state: b.reply, reply_sig: replySigStored, reply_kid: replyKid, replied_at: new Date().toISOString() }).eq("ref", c.ref).eq("state", "pending");
     if (error) throw new HttpError(500, "db", error.message);
     return json(200, { ref: c.ref, state: b.reply });
   }
@@ -863,11 +1160,17 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   // Strip the function prefix whether called as /functions/v1/warrant/... or behind a custom domain as /....
   const path = url.pathname.replace(/^\/functions\/v1\/warrant/, "").replace(/^\/warrant/, "") || "/";
-  try {
-    return await route(req, path);
-  } catch (e) {
-    if (e instanceof HttpError) return json(e.status, { error: e.code, message: e.message });
-    console.error(e);
-    return json(500, { error: "internal", message: (e as Error).message });
-  }
+  const ctx = { dbFailed: false };
+  const down = () => json(503, { error: "unavailable", message: "the issuer cannot reach its database; nothing was decided. Try again shortly." }, { "retry-after": "30" });
+  return inFlight.run(ctx, async () => {
+    try {
+      const res = await route(req, path);
+      return ctx.dbFailed && res.status < 400 ? down() : res;
+    } catch (e) {
+      if (ctx.dbFailed) return down();
+      if (e instanceof HttpError) return json(e.status, { error: e.code, message: e.message });
+      console.error(e);
+      return json(500, { error: "internal", message: (e as Error).message });
+    }
+  });
 });

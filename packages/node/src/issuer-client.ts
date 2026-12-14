@@ -3,7 +3,8 @@ import { publicKeyFromKid, unb64url, type SignedStatus } from "@getwarrant/core"
 export interface IssuerDiscovery {
   issuer: string;
   spec: string;
-  keys: { kid: string; alg: string; public_key: string }[];
+  /** Every key the issuer stands behind: the current one and any it has retired but not disowned. */
+  keys: { kid: string; alg: string; public_key: string; status?: "current" | "retired" }[];
   endpoints: Record<string, string>;
   /** Where a principal's passkey signature may have been made. */
   webauthn?: { rp_id: string; origin: string; origins?: string[]; dev_localhost?: boolean };
@@ -17,7 +18,7 @@ type Fetch = typeof fetch;
  */
 export class IssuerClient {
   readonly base: string;
-  private disco?: Promise<IssuerDiscovery>;
+  private disco?: { at: number; p: Promise<IssuerDiscovery> };
   private statusCache = new Map<string, { s: SignedStatus; until: number }>();
   private agentCache = new Map<string, { keys: Map<string, Uint8Array>; until: number }>();
   private fetchImpl: Fetch;
@@ -33,8 +34,14 @@ export class IssuerClient {
     return (await res.json()) as T;
   }
 
-  discovery(): Promise<IssuerDiscovery> {
-    return (this.disco ??= this.get<IssuerDiscovery>("/.well-known/warrant.json"));
+  /** The issuer's discovery document, re-read every five minutes so a rotated key is picked up. */
+  discovery(fresh = false): Promise<IssuerDiscovery> {
+    if (fresh || !this.disco || Date.now() - this.disco.at > 5 * 60_000) {
+      const p = this.get<IssuerDiscovery>("/.well-known/warrant.json");
+      this.disco = { at: Date.now(), p };
+      p.catch(() => { if (this.disco?.p === p) this.disco = undefined; });
+    }
+    return this.disco.p;
   }
 
   async issuerId(): Promise<string> {
@@ -56,6 +63,12 @@ export class IssuerClient {
     this.statusCache.delete(id);
   }
 
+  /** Tell the issuer where to push revocations for this counterparty (or null to stop). `sig` covers {hook, id, at}. */
+  async setRevocationHook(id: string, kid: string, url: string | null, at: number, sig: string): Promise<void> {
+    const res = await this.fetchImpl(`${this.base}/counterparties/hook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, kid, url, at, sig }) });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(`revocation hook → ${res.status} ${j.error}: ${j.message ?? ""}`); }
+  }
+
   async agentKeys(did: string): Promise<Map<string, Uint8Array>> {
     const hit = this.agentCache.get(did);
     if (hit && hit.until > Date.now()) return hit.keys;
@@ -66,8 +79,10 @@ export class IssuerClient {
   }
 
   /** A KeyResolver over the issuer's own keys, the agents in `dids`, and self-describing principal keys (key:…, p256:…). */
-  async resolver(dids: string[]): Promise<(kid: string) => Uint8Array | undefined> {
-    const d = await this.discovery();
+  async resolver(dids: string[], needKids: string[] = []): Promise<(kid: string) => Uint8Array | undefined> {
+    let d = await this.discovery();
+    // An issuer key id this copy of the document does not list: the issuer may have rotated since it was read.
+    if (needKids.some((kid) => kid.startsWith(d.issuer + "#") && !d.keys.some((k) => k.kid === kid))) d = await this.discovery(true);
     const map = new Map<string, Uint8Array>(d.keys.map((k) => [k.kid, unb64url(k.public_key)]));
     for (const did of new Set(dids)) for (const [kid, pk] of await this.agentKeys(did)) map.set(kid, pk);
     return (kid) => map.get(kid) ?? publicKeyFromKid(kid)?.publicKey;

@@ -10,6 +10,9 @@ The action hash is SHA-256 over the RFC 8785 (JCS) form of the request's JSON bo
 Verification itself runs at the Warrant issuer's hosted verifier (POST /verify), which also writes the ledger record.
 The service proves to the issuer that it is the counterparty it names by signing each call with its own Ed25519 key
 (`key_id` and `key_seed`); the key is registered with the issuer on first use.
+
+`warrant_fastapi.local.LocalWarrantVerifier` takes the same headers and offers the same `require(...)` dependency, but
+runs the seven checks in this process instead of trusting the issuer's decision.
 """
 from __future__ import annotations
 
@@ -19,36 +22,66 @@ import json
 import math
 import time
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 from fastapi import HTTPException, Request
 
 
-def jcs(value: Any) -> str:
-    """RFC 8785 JSON Canonicalization: sorted keys, no whitespace, ES number formatting for the common cases."""
+def _es_number(value: float) -> str:
+    """ECMAScript Number::toString for a finite double, which is what RFC 8785 prescribes."""
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    _, digits_t, exp = Decimal(repr(abs(value))).as_tuple()
+    digits = "".join(map(str, digits_t)).lstrip("0")
+    exp += len(digits) - len(digits.rstrip("0"))
+    digits = digits.rstrip("0")
+    k, n = len(digits), len(digits) + exp          # value = 0.<digits> * 10**n
+    if k <= n <= 21:
+        return sign + digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * (-n) + digits
+    e = n - 1
+    mantissa = digits if k == 1 else digits[0] + "." + digits[1:]
+    return sign + mantissa + "e" + ("+" if e >= 0 else "-") + str(abs(e))
+
+
+def jcs(value: Any, *, drop_none: bool = True) -> str:
+    """RFC 8785 JSON Canonicalization: keys sorted by UTF-16 code units, no whitespace, ECMAScript number formatting.
+
+    JavaScript drops object members whose value is `undefined` and keeps `null`. Python has one `None` for both, so
+    the caller chooses: `drop_none=True` (the default) reads a `None` member as `undefined` and drops it;
+    `drop_none=False` reads it as JSON `null` and keeps it, which is what parsed JSON (mandates, statuses, ledger
+    records) needs to hash the same as the TypeScript implementation.
+    """
     if value is None or isinstance(value, bool):
         return json.dumps(value)
-    if isinstance(value, (int,)) and not isinstance(value, bool):
-        return str(value)
+    if isinstance(value, int):
+        if abs(value) <= 2 ** 53:
+            return str(value)
+        value = float(value)                       # JSON numbers are IEEE doubles; larger integers lose precision
     if isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError("JCS: non-finite number")
-        if value == int(value) and abs(value) < 1e21:
-            return str(int(value))
-        return json.dumps(value)
+        return _es_number(value)
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, (list, tuple)):
-        return "[" + ",".join("null" if v is None else jcs(v) for v in value) + "]"
+        return "[" + ",".join("null" if v is None else jcs(v, drop_none=drop_none) for v in value) + "]"
     if isinstance(value, dict):
-        items = sorted(((k, v) for k, v in value.items() if v is not None), key=lambda kv: [ord(c) for c in kv[0]])
-        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + jcs(v) for k, v in items) + "}"
+        items = sorted(((k, v) for k, v in value.items() if not (drop_none and v is None)),
+                       key=lambda kv: kv[0].encode("utf-16-be", "surrogatepass"))
+        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + jcs(v, drop_none=drop_none) for k, v in items) + "}"
     raise TypeError(f"JCS: unsupported type {type(value)}")
 
 
 def action_hash(description: Any) -> str:
-    return hashlib.sha256(jcs(description).encode("utf-8")).hexdigest()
+    """SHA-256 over the JCS form of the description. A JSON null is kept, as every other implementation keeps it."""
+    return hashlib.sha256(jcs(description, drop_none=False).encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -61,6 +94,7 @@ class WarrantResult:
     checks: list[dict]
     ledger: Optional[dict]        # {ref, seq, hash, confirm_ref?, poll?} or None
     action: dict
+    verdict: Optional[dict] = None  # the full verdict (with `effective` and `ttl`) when verified locally
 
 
 class WarrantError(HTTPException):
@@ -73,8 +107,8 @@ class WarrantError(HTTPException):
         super().__init__(status_code=status_code, detail=detail)
 
 
-class WarrantVerifier:
-    """One per service. `issuer` is the issuer base URL; `counterparty` is how agents name you in scope.counterparties."""
+class _VerifierBase:
+    """What the hosted and the local verifier share: the service's own key, registration, header parsing and `require`."""
 
     def __init__(self, issuer: str, counterparty: str, *, key_id: Optional[str] = None, key_seed: Optional[bytes] = None,
                  client: Optional[httpx.AsyncClient] = None, timeout: float = 10.0):
@@ -110,21 +144,11 @@ class WarrantVerifier:
         self._registered = True
 
     async def verify(self, chain: list[str], action: dict, confirm: Optional[str] = None) -> WarrantResult:
-        payload: dict = {"chain": chain, "action": action, "counterparty": self.counterparty}
-        if confirm:
-            payload["confirm"] = confirm
-        if self._key is not None:
-            await self.register()
-            at = int(time.time())
-            signed = jcs({"verify": action["hash"], "counterparty": self.counterparty, "at": at}).encode("utf-8")
-            payload["auth"] = {"kid": self._key_id, "at": at, "sig": self._b64(self._key.sign(signed))}
-        r = await self._client.post(f"{self.issuer}/verify", json=payload)
-        if r.status_code >= 400:
-            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": "issuer_error", "message": r.text}
-            raise WarrantError(502 if r.status_code >= 500 else 400, body.get("error", "issuer_error"), body.get("message", ""))
-        j = r.json()
-        v = j["verdict"]
-        return WarrantResult(v["decision"], v.get("reason"), v["mandate"], v["root"], v["hop"], v.get("checks", []), j.get("ledger"), action)
+        raise NotImplementedError
+
+    async def _after_confirm(self, chain: list[str], action: dict, ref: str, result: WarrantResult) -> WarrantResult:
+        """Called by `require(on_confirm="wait")` once the principal has allowed a held action."""
+        return result
 
     async def confirm_state(self, ref: str) -> str:
         r = await self._client.get(f"{self.issuer}/confirm/{ref}")
@@ -190,11 +214,33 @@ class WarrantVerifier:
                         await asyncio.sleep(2)
                     if state != "allow":
                         raise WarrantError(403, "principal_denied", "the principal declined or did not answer", result.checks)
+                    result = await self._after_confirm(chain, act, ref, result)
                 else:
                     raise WarrantError(202, "confirm", f"held for the principal; once confirmed, repeat the identical request with Warrant-Confirm: {ref}", extra={"confirm_ref": ref, "poll": (result.ledger or {}).get("poll")})
             return result
 
         return dependency
+
+
+class WarrantVerifier(_VerifierBase):
+    """One per service. `issuer` is the issuer base URL; `counterparty` is how agents name you in scope.counterparties."""
+
+    async def verify(self, chain: list[str], action: dict, confirm: Optional[str] = None) -> WarrantResult:
+        payload: dict = {"chain": chain, "action": action, "counterparty": self.counterparty}
+        if confirm:
+            payload["confirm"] = confirm
+        if self._key is not None:
+            await self.register()
+            at = int(time.time())
+            signed = jcs({"verify": action["hash"], "counterparty": self.counterparty, "at": at}).encode("utf-8")
+            payload["auth"] = {"kid": self._key_id, "at": at, "sig": self._b64(self._key.sign(signed))}
+        r = await self._client.post(f"{self.issuer}/verify", json=payload)
+        if r.status_code >= 400:
+            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": "issuer_error", "message": r.text}
+            raise WarrantError(502 if r.status_code >= 500 else 400, body.get("error", "issuer_error"), body.get("message", ""))
+        j = r.json()
+        v = j["verdict"]
+        return WarrantResult(v["decision"], v.get("reason"), v["mandate"], v["root"], v["hop"], v.get("checks", []), j.get("ledger"), action)
 
 
 def _default_amount(body: Any) -> Optional[tuple[int, str]]:

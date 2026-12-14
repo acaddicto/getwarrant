@@ -26,12 +26,20 @@ export const HEADERS = { mandate: "warrant-mandate", signature: "warrant-action-
 /**
  * Express middleware. Agents send:
  *   Warrant-Mandate: <hop-1 token>[,<sub-mandate token>...]
- *   Warrant-Action-Signature: <kid>:<base64url Ed25519 signature over the action hash>
+ *   Warrant-Action-Signature: <kid>:<base64url Ed25519 signature over JCS({ counterparty, hash })>
  *   Warrant-Confirm: <confirm ref>        (only when retrying an action the principal has confirmed)
  * The hash is SHA-256 over the JCS form of the request body unless `describe` says otherwise.
  */
 export function warrantExpress(verifier: Verifier) {
   return {
+    /**
+     * Receives revocations pushed by the issuer. Mount it with a JSON body parser at the address given as the
+     * verifier's `revocationHook`: app.post("/warrant/revocations", express.json(), warrantExpress(v).revocations)
+     */
+    revocations: (async (req, res) => {
+      const ok = await verifier.acceptRevocation(req.body).catch(() => false);
+      res.status(ok ? 204 : 400).end();
+    }) as RequestHandler,
     require(opts: RequireOptions): RequestHandler {
       return async (req, res, next) => {
         let chain: Mandate[];

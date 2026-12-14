@@ -33,6 +33,7 @@ jobs:
         run: |
           npm install
           npm run check
+          npm run test:oidc
           npm run site
           git diff --exit-code -- web/consent.html
       - name: demo, type check
@@ -53,7 +54,8 @@ jobs:
         run: |
           pip install ".[signing,test]"
           python -c "import warrant_fastapi; print('ok')"
-          if [ -d tests ]; then pytest -q; fi
+          pytest -q
 
-# The checks that need the live issuer (scripts/e2e.ts, demo/race.ts, demo/mcp.ts) are not run here: they write
-# test mandates into the production database. They move into CI once there is a separate test project.
+# The checks that need the live issuer (scripts/e2e.ts, scripts/consent-browser.ts, demo/race.ts, demo/mcp.ts,
+# demo/live.ts) are not run here: they sign in through the demo wallet and write test mandates, so they need a
+# development issuer. They move into CI once there is a separate test project.

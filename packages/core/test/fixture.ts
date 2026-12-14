@@ -21,6 +21,7 @@ export const T0_MS = T0 * 1000;
 export const keys = {
   principal: (() => { const k = keyPairFromSecret("", seed(1)); k.kid = "key:" + b64url(k.publicKey); return k; })(),
   issuer: keyPairFromSecret(`${ISSUER_ID}#k1`, seed(2)),
+  issuerNext: keyPairFromSecret(`${ISSUER_ID}#k2`, seed(8)),
   root: keyPairFromSecret("eudi-wallet:signer-1", seed(3)),
   tripwise: keyPairFromSecret("did:web:agents.tripwise.com#k1", seed(4)),
   farescout: keyPairFromSecret("did:web:farescout.ai#k1", seed(5)),
@@ -70,8 +71,8 @@ export function buildFarescout(parent: Mandate): Mandate {
   });
 }
 
-export function status(over: Partial<SignedStatus["status"]> = {}, asof = T0 + 120): SignedStatus {
-  return issueStatus({ id: TRIPWISE_ID, status: "active", spent: 0, asof, ttl: 30, ...over }, keys.issuer);
+export function status(over: Partial<SignedStatus["status"]> = {}, asof = T0 + 120, by: KeyPair = keys.issuer): SignedStatus {
+  return issueStatus({ id: TRIPWISE_ID, status: "active", spent: 0, asof, ttl: 30, ...over }, by);
 }
 
 export function action(partial: Partial<Action> & { by?: KeyPair } = {}): Action {

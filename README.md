@@ -21,7 +21,7 @@ principal ──signs──▶ mandate ──▶ agent ──sub-mandate──�
 | [`demo`](demo) | Tripwise books a trip: Express airline, FastAPI hotel, two agents, the live issuer. `npm run live` puts you in the principal's seat; `npm run mcp` runs an MCP server whose tools need a mandate. |
 | `vectors/` | Conformance vectors: mandates, chains, actions, statuses and the verdict a verifier MUST return. |
 
-Spec: [SPEC.md](SPEC.md), Warrant Protocol Specification v0.1.
+Spec: [SPEC.md](SPEC.md), Warrant Protocol Specification v0.2.
 
 ## Wire format for counterparties
 
@@ -78,7 +78,7 @@ Lower `per_txn` to 40000 before issuing and the same booking returns `deny · ov
 
 ## Status
 
-v0.1, pre-release. The API will change. Nothing here has been audited.
+v0.2, pre-release. The API will change. Nothing here has been audited by anyone outside the project. The hosted issuer still runs in development mode (a demo sign-in that takes any name); [PENDING.md](PENDING.md) lists what stands between it and real use.
 
 ## Licence
 

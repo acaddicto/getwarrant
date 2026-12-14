@@ -1,5 +1,5 @@
 {
-  "spec": "warrant/0.1",
+  "spec": "warrant/0.2",
   "generated_by": "@getwarrant/core",
   "context": {
     "now": 1793613130,
@@ -12,6 +12,7 @@
     "keys": {
       "key:nHq6JH1Lmot5tW6rGCV05fjNlUAomh-JWgaeAFtYs8o": "nHq6JH1Lmot5tW6rGCV05fjNlUAomh-JWgaeAFtYs8o",
       "did:web:warrant.example#k1": "CJsr2yTZmRxIIpx87nUBdve6Sx5M1Jdl1XnI_G4iUpM",
+      "did:web:warrant.example#k2": "3JqhtcwX1DZEuMb03W_Tc0Oken9Ep_8UV2Ixv-9jUpM",
       "eudi-wallet:signer-1": "QOEcT8rVr-KAHJVBQRxnzxtisZbqQ43_ujrjVqYRSug",
       "did:web:agents.tripwise.com#k1": "vyfjDK6UHpxoak_gdhnHnlhKdDDOyklRVz6WwndEemU",
       "did:web:farescout.ai#k1": "Fs50Sc84KEoX6FE2wUFCpHXxaquCMAikIFRAumDA3AA",
@@ -22,7 +23,7 @@
   "mandates": {
     "tripwise": {
       "typ": "warrant/mandate",
-      "ver": "0.1",
+      "ver": "0.2",
       "id": "wrt_01JBQ8Z7K4TRPWSE0000000000",
       "principal": {
         "root": "eudi-wallet",
@@ -74,19 +75,19 @@
           "by": "principal",
           "alg": "EdDSA",
           "kid": "key:nHq6JH1Lmot5tW6rGCV05fjNlUAomh-JWgaeAFtYs8o",
-          "value": "tkfBMJa3j2y4ODMdWYWP9_ptP8i4KC0IxPOZ31gxR3-jL2BROReX_FiWWXw7FW93s8aZfnQ8VAMVNcODblViCA"
+          "value": "_1GeVyT2ddC_EziZYlCUKwgtpL_sdlYCHNMwYI-mKhbFOUY72ZCKqCZeymlmXQDaor72oBJuqmfjTrZXBPmkDQ"
         },
         {
           "by": "issuer",
           "alg": "EdDSA",
           "kid": "did:web:warrant.example#k1",
-          "value": "KjjAvKKFUq7v6Z4LoQFaiCc-ia-kqiFMtBl4PgwoaUTgdIWpup_mrUyn3huhuD3KH4aVo1ek3ynqaTU_rhZkCQ"
+          "value": "3fC9RktSA0gU6mqr9wAle9C7QFfqg-KA-uL9rkTUaXVWWHUxmedTbLxgoRHxhd_TaAd94Vys_zB8UYvYDxR8DA"
         }
       ]
     },
     "farescout": {
       "typ": "warrant/mandate",
-      "ver": "0.1",
+      "ver": "0.2",
       "id": "wrt_01JBQ9F3M2FARESCT000000000",
       "parent": "wrt_01JBQ8Z7K4TRPWSE0000000000",
       "principal": {
@@ -133,13 +134,13 @@
           "by": "principal",
           "alg": "EdDSA",
           "kid": "key:nHq6JH1Lmot5tW6rGCV05fjNlUAomh-JWgaeAFtYs8o",
-          "value": "tkfBMJa3j2y4ODMdWYWP9_ptP8i4KC0IxPOZ31gxR3-jL2BROReX_FiWWXw7FW93s8aZfnQ8VAMVNcODblViCA"
+          "value": "_1GeVyT2ddC_EziZYlCUKwgtpL_sdlYCHNMwYI-mKhbFOUY72ZCKqCZeymlmXQDaor72oBJuqmfjTrZXBPmkDQ"
         },
         {
           "by": "issuer",
           "alg": "EdDSA",
           "kid": "did:web:warrant.example#k1",
-          "value": "KjjAvKKFUq7v6Z4LoQFaiCc-ia-kqiFMtBl4PgwoaUTgdIWpup_mrUyn3huhuD3KH4aVo1ek3ynqaTU_rhZkCQ"
+          "value": "3fC9RktSA0gU6mqr9wAle9C7QFfqg-KA-uL9rkTUaXVWWHUxmedTbLxgoRHxhd_TaAd94Vys_zB8UYvYDxR8DA"
         },
         {
           "by": "agent",
@@ -147,12 +148,12 @@
           "kid": "did:web:agents.tripwise.com#k1",
           "did": "did:web:agents.tripwise.com",
           "iat": 1793613060,
-          "value": "WoZ3iaZfwyd4_oDAlal0ja_YROiwdOfIYTephEqLKd7VdZbA-ClmsC_CV1sZR5hunhX7jFLht_N_2wDkbGIaCA"
+          "value": "MaBfY9GZejO9-0ZsGck34mqf7VkNEL4RxSV3Cjl8Xsb_b2XvlMiJrK1pVhSQP6-jn5Dx0L_MowD0ivkbljiTAQ"
         }
       ]
     },
-    "tripwise_token": "wrt.eyJhZ2VudCI6eyJkaWQiOiJkaWQ6d2ViOmFnZW50cy50cmlwd2lzZS5jb20iLCJydW50aW1lIjoiYXR0ZXN0OjIwMjYuMTEuMSJ9LCJkZWxlZ2F0aW9uIjp7ImF0dGVudWF0ZSI6dHJ1ZSwibWF4X2RlcHRoIjoyfSwiZXhwIjoxNzk0MjE3ODAwLCJpZCI6IndydF8wMUpCUThaN0s0VFJQV1NFMDAwMDAwMDAwMCIsImxlZGdlciI6Imh0dHBzOi8vd2FycmFudC5leGFtcGxlL2wvd3J0XzAxSkJROFo3SzRUUlBXU0UwMDAwMDAwMDAwIiwibGltaXRzIjp7ImNjeSI6IlVTRCIsImNvbmZpcm1fb24iOlsidHJhdmVsOmNhbmNlbF9vd25fYm9va2luZyJdLCJjb25maXJtX292ZXIiOjUwMDAwLCJwZXJfdHhuIjo2MDAwMCwidG90YWwiOjE1MDAwMH0sIm5iZiI6MTc5MzYxMzAwMCwicHJpbmNpcGFsIjp7ImFzc2VydGlvbiI6ImV5SmhkV1FpT2lKa2FXUTZkMlZpT25kaGNuSmhiblF1WlhoaGJYQnNaU0lzSW1WNGNDSTZNVGd5TlRFME9UQXdNQ3dpYVdGMElqb3hOemc1TXpjNU5EQXdMQ0pzWlhabGJDSTZJbWhwWjJnaUxDSnliMjkwSWpvaVpYVmthUzEzWVd4c1pYUWlMQ0p6ZFdJaU9pSndkMTgzWmpNeFl6SmhPU0o5LmxxSUNrWVlGRVI5OUJ5MHJPOUt1ZmFhZGpNVHBHWVE3c3JLZ1pzYnY3UVd5VC0xeVFYTXhGQmJyR1NjRFJzLWlCQ1lHT2xGMzhJNFJ0dTRpZG5SaER3Iiwia2V5Ijoia2V5Om5IcTZKSDFMbW90NXRXNnJHQ1YwNWZqTmxVQW9taC1KV2dhZUFGdFlzOG8iLCJyb290IjoiZXVkaS13YWxsZXQiLCJzdWIiOiJwd183ZjMxYzJhOSJ9LCJyZXZvY2F0aW9uIjoiaHR0cHM6Ly93YXJyYW50LmV4YW1wbGUvci93cnRfMDFKQlE4WjdLNFRSUFdTRTAwMDAwMDAwMDAiLCJzY29wZSI6eyJjb3VudGVycGFydGllcyI6WyJpYXRhOioiLCJhcGk6Ym9va2luZy5jb20iLCJhcGk6ZXhwZWRpYS5jb20iXSwibWF5IjpbInRyYXZlbDpzZWFyY2giLCJ0cmF2ZWw6Ym9va19mbGlnaHQiLCJ0cmF2ZWw6Ym9va19ob3RlbCIsInRyYXZlbDpjYW5jZWxfb3duX2Jvb2tpbmciXSwibWF5X25vdCI6WyJwYXltZW50czpjaGFuZ2VfbWV0aG9kIiwidHJhdmVsOmJvb2tfZm9yX290aGVycyIsImlkZW50aXR5OnNoYXJlX2RvY3VtZW50cyJdfSwic2lnIjpbeyJhbGciOiJFZERTQSIsImJ5IjoicHJpbmNpcGFsIiwia2lkIjoia2V5Om5IcTZKSDFMbW90NXRXNnJHQ1YwNWZqTmxVQW9taC1KV2dhZUFGdFlzOG8iLCJ2YWx1ZSI6InRrZkJNSmEzajJ5NE9ETWRXWVdQOV9wdFA4aTRLQzBJeFBPWjMxZ3hSMy1qTDJCUk9SZVhfRmlXV1h3N0ZXOTNzOGFaZm5ROFZBTVZOY09EYmxWaUNBIn0seyJhbGciOiJFZERTQSIsImJ5IjoiaXNzdWVyIiwia2lkIjoiZGlkOndlYjp3YXJyYW50LmV4YW1wbGUjazEiLCJ2YWx1ZSI6IktqakF2S0tGVXE3djZaNExvUUZhaUNjLWlhLWtxaUZNdEJsNFBnd29hVVRnZElXcHVwX21yVXluM2h1aHVEM0tINGFWbzFlazN5bnFhVFVfcmhaa0NRIn1dLCJ0eXAiOiJ3YXJyYW50L21hbmRhdGUiLCJ2ZXIiOiIwLjEifQ",
-    "farescout_token": "wrt.eyJhZ2VudCI6eyJkaWQiOiJkaWQ6d2ViOmZhcmVzY291dC5haSJ9LCJkZWxlZ2F0aW9uIjp7ImF0dGVudWF0ZSI6dHJ1ZSwibWF4X2RlcHRoIjoxfSwiZXhwIjoxNzk0MjE3ODAwLCJpZCI6IndydF8wMUpCUTlGM00yRkFSRVNDVDAwMDAwMDAwMCIsImxlZGdlciI6Imh0dHBzOi8vd2FycmFudC5leGFtcGxlL2wvd3J0XzAxSkJROFo3SzRUUlBXU0UwMDAwMDAwMDAwIiwibGltaXRzIjp7ImNjeSI6IlVTRCIsImNvbmZpcm1fb24iOlsidHJhdmVsOmNhbmNlbF9vd25fYm9va2luZyJdLCJjb25maXJtX292ZXIiOjUwMDAwLCJwZXJfdHhuIjo2MDAwMCwidG90YWwiOjYwMDAwfSwibmJmIjoxNzkzNjEzMDYwLCJwYXJlbnQiOiJ3cnRfMDFKQlE4WjdLNFRSUFdTRTAwMDAwMDAwMDAiLCJwcmluY2lwYWwiOnsiYXNzZXJ0aW9uIjoiZXlKaGRXUWlPaUprYVdRNmQyVmlPbmRoY25KaGJuUXVaWGhoYlhCc1pTSXNJbVY0Y0NJNk1UZ3lOVEUwT1RBd01Dd2lhV0YwSWpveE56ZzVNemM1TkRBd0xDSnNaWFpsYkNJNkltaHBaMmdpTENKeWIyOTBJam9pWlhWa2FTMTNZV3hzWlhRaUxDSnpkV0lpT2lKd2QxODNaak14WXpKaE9TSjkubHFJQ2tZWUZFUjk5Qnkwck85S3VmYWFkak1UcEdZUTdzcktnWnNidjdRV3lULTF5UVhNeEZCYnJHU2NEUnMtaUJDWUdPbEYzOEk0UnR1NGlkblJoRHciLCJrZXkiOiJrZXk6bkhxNkpIMUxtb3Q1dFc2ckdDVjA1ZmpObFVBb21oLUpXZ2FlQUZ0WXM4byIsInJvb3QiOiJldWRpLXdhbGxldCIsInN1YiI6InB3XzdmMzFjMmE5In0sInJldm9jYXRpb24iOiJodHRwczovL3dhcnJhbnQuZXhhbXBsZS9yL3dydF8wMUpCUThaN0s0VFJQV1NFMDAwMDAwMDAwMCIsInNjb3BlIjp7ImNvdW50ZXJwYXJ0aWVzIjpbImlhdGE6KiJdLCJtYXkiOlsidHJhdmVsOmJvb2tfZmxpZ2h0Il0sIm1heV9ub3QiOlsicGF5bWVudHM6Y2hhbmdlX21ldGhvZCIsInRyYXZlbDpib29rX2Zvcl9vdGhlcnMiLCJpZGVudGl0eTpzaGFyZV9kb2N1bWVudHMiXX0sInNpZyI6W3siYWxnIjoiRWREU0EiLCJieSI6InByaW5jaXBhbCIsImtpZCI6ImtleTpuSHE2SkgxTG1vdDV0VzZyR0NWMDVmak5sVUFvbWgtSldnYWVBRnRZczhvIiwidmFsdWUiOiJ0a2ZCTUphM2oyeTRPRE1kV1lXUDlfcHRQOGk0S0MwSXhQT1ozMWd4UjMtakwyQlJPUmVYX0ZpV1dYdzdGVzkzczhhWmZuUThWQU1WTmNPRGJsVmlDQSJ9LHsiYWxnIjoiRWREU0EiLCJieSI6Imlzc3VlciIsImtpZCI6ImRpZDp3ZWI6d2FycmFudC5leGFtcGxlI2sxIiwidmFsdWUiOiJLampBdktLRlVxN3Y2WjRMb1FGYWlDYy1pYS1rcWlGTXRCbDRQZ3dvYVVUZ2RJV3B1cF9tclV5bjNodWh1RDNLSDRhVm8xZWszeW5xYVRVX3JoWmtDUSJ9LHsiYWxnIjoiRWREU0EiLCJieSI6ImFnZW50IiwiZGlkIjoiZGlkOndlYjphZ2VudHMudHJpcHdpc2UuY29tIiwiaWF0IjoxNzkzNjEzMDYwLCJraWQiOiJkaWQ6d2ViOmFnZW50cy50cmlwd2lzZS5jb20jazEiLCJ2YWx1ZSI6IldvWjNpYVpmd3lkNF9vREFsYWwwamFfWVJPaXdkT2ZJWVRlcGhFcUxLZDdWZFpiQS1DbG1zQ19DVjFzWlI1aHVuaFg3akZMaHRfTl8yd0RrYkdJYUNBIn1dLCJ0eXAiOiJ3YXJyYW50L21hbmRhdGUiLCJ2ZXIiOiIwLjEifQ"
+    "tripwise_token": "wrt.eyJhZ2VudCI6eyJkaWQiOiJkaWQ6d2ViOmFnZW50cy50cmlwd2lzZS5jb20iLCJydW50aW1lIjoiYXR0ZXN0OjIwMjYuMTEuMSJ9LCJkZWxlZ2F0aW9uIjp7ImF0dGVudWF0ZSI6dHJ1ZSwibWF4X2RlcHRoIjoyfSwiZXhwIjoxNzk0MjE3ODAwLCJpZCI6IndydF8wMUpCUThaN0s0VFJQV1NFMDAwMDAwMDAwMCIsImxlZGdlciI6Imh0dHBzOi8vd2FycmFudC5leGFtcGxlL2wvd3J0XzAxSkJROFo3SzRUUlBXU0UwMDAwMDAwMDAwIiwibGltaXRzIjp7ImNjeSI6IlVTRCIsImNvbmZpcm1fb24iOlsidHJhdmVsOmNhbmNlbF9vd25fYm9va2luZyJdLCJjb25maXJtX292ZXIiOjUwMDAwLCJwZXJfdHhuIjo2MDAwMCwidG90YWwiOjE1MDAwMH0sIm5iZiI6MTc5MzYxMzAwMCwicHJpbmNpcGFsIjp7ImFzc2VydGlvbiI6ImV5SmhkV1FpT2lKa2FXUTZkMlZpT25kaGNuSmhiblF1WlhoaGJYQnNaU0lzSW1WNGNDSTZNVGd5TlRFME9UQXdNQ3dpYVdGMElqb3hOemc1TXpjNU5EQXdMQ0pzWlhabGJDSTZJbWhwWjJnaUxDSnliMjkwSWpvaVpYVmthUzEzWVd4c1pYUWlMQ0p6ZFdJaU9pSndkMTgzWmpNeFl6SmhPU0o5LmxxSUNrWVlGRVI5OUJ5MHJPOUt1ZmFhZGpNVHBHWVE3c3JLZ1pzYnY3UVd5VC0xeVFYTXhGQmJyR1NjRFJzLWlCQ1lHT2xGMzhJNFJ0dTRpZG5SaER3Iiwia2V5Ijoia2V5Om5IcTZKSDFMbW90NXRXNnJHQ1YwNWZqTmxVQW9taC1KV2dhZUFGdFlzOG8iLCJyb290IjoiZXVkaS13YWxsZXQiLCJzdWIiOiJwd183ZjMxYzJhOSJ9LCJyZXZvY2F0aW9uIjoiaHR0cHM6Ly93YXJyYW50LmV4YW1wbGUvci93cnRfMDFKQlE4WjdLNFRSUFdTRTAwMDAwMDAwMDAiLCJzY29wZSI6eyJjb3VudGVycGFydGllcyI6WyJpYXRhOioiLCJhcGk6Ym9va2luZy5jb20iLCJhcGk6ZXhwZWRpYS5jb20iXSwibWF5IjpbInRyYXZlbDpzZWFyY2giLCJ0cmF2ZWw6Ym9va19mbGlnaHQiLCJ0cmF2ZWw6Ym9va19ob3RlbCIsInRyYXZlbDpjYW5jZWxfb3duX2Jvb2tpbmciXSwibWF5X25vdCI6WyJwYXltZW50czpjaGFuZ2VfbWV0aG9kIiwidHJhdmVsOmJvb2tfZm9yX290aGVycyIsImlkZW50aXR5OnNoYXJlX2RvY3VtZW50cyJdfSwic2lnIjpbeyJhbGciOiJFZERTQSIsImJ5IjoicHJpbmNpcGFsIiwia2lkIjoia2V5Om5IcTZKSDFMbW90NXRXNnJHQ1YwNWZqTmxVQW9taC1KV2dhZUFGdFlzOG8iLCJ2YWx1ZSI6Il8xR2VWeVQyZGRDX0V6aVpZbENVS3dndHBMX3NkbFlDSE5Nd1lJLW1LaGJGT1VZNzJaQ0txQ1pleW1sbVhRRGFvcjcyb0JKdXFtZmpUclpYQlBta0RRIn0seyJhbGciOiJFZERTQSIsImJ5IjoiaXNzdWVyIiwia2lkIjoiZGlkOndlYjp3YXJyYW50LmV4YW1wbGUjazEiLCJ2YWx1ZSI6IjNmQzlSa3RTQTBnVTZtcXI5d0FsZTlDN1FGZnFnLUtBLXVMOXJrVFVhWFZXV0hVeG1lZFRiTHhnb1JIeGhkX1RhQWQ5NFZ5c196QjhVWXZZRHhSOERBIn1dLCJ0eXAiOiJ3YXJyYW50L21hbmRhdGUiLCJ2ZXIiOiIwLjIifQ",
+    "farescout_token": "wrt.eyJhZ2VudCI6eyJkaWQiOiJkaWQ6d2ViOmZhcmVzY291dC5haSJ9LCJkZWxlZ2F0aW9uIjp7ImF0dGVudWF0ZSI6dHJ1ZSwibWF4X2RlcHRoIjoxfSwiZXhwIjoxNzk0MjE3ODAwLCJpZCI6IndydF8wMUpCUTlGM00yRkFSRVNDVDAwMDAwMDAwMCIsImxlZGdlciI6Imh0dHBzOi8vd2FycmFudC5leGFtcGxlL2wvd3J0XzAxSkJROFo3SzRUUlBXU0UwMDAwMDAwMDAwIiwibGltaXRzIjp7ImNjeSI6IlVTRCIsImNvbmZpcm1fb24iOlsidHJhdmVsOmNhbmNlbF9vd25fYm9va2luZyJdLCJjb25maXJtX292ZXIiOjUwMDAwLCJwZXJfdHhuIjo2MDAwMCwidG90YWwiOjYwMDAwfSwibmJmIjoxNzkzNjEzMDYwLCJwYXJlbnQiOiJ3cnRfMDFKQlE4WjdLNFRSUFdTRTAwMDAwMDAwMDAiLCJwcmluY2lwYWwiOnsiYXNzZXJ0aW9uIjoiZXlKaGRXUWlPaUprYVdRNmQyVmlPbmRoY25KaGJuUXVaWGhoYlhCc1pTSXNJbVY0Y0NJNk1UZ3lOVEUwT1RBd01Dd2lhV0YwSWpveE56ZzVNemM1TkRBd0xDSnNaWFpsYkNJNkltaHBaMmdpTENKeWIyOTBJam9pWlhWa2FTMTNZV3hzWlhRaUxDSnpkV0lpT2lKd2QxODNaak14WXpKaE9TSjkubHFJQ2tZWUZFUjk5Qnkwck85S3VmYWFkak1UcEdZUTdzcktnWnNidjdRV3lULTF5UVhNeEZCYnJHU2NEUnMtaUJDWUdPbEYzOEk0UnR1NGlkblJoRHciLCJrZXkiOiJrZXk6bkhxNkpIMUxtb3Q1dFc2ckdDVjA1ZmpObFVBb21oLUpXZ2FlQUZ0WXM4byIsInJvb3QiOiJldWRpLXdhbGxldCIsInN1YiI6InB3XzdmMzFjMmE5In0sInJldm9jYXRpb24iOiJodHRwczovL3dhcnJhbnQuZXhhbXBsZS9yL3dydF8wMUpCUThaN0s0VFJQV1NFMDAwMDAwMDAwMCIsInNjb3BlIjp7ImNvdW50ZXJwYXJ0aWVzIjpbImlhdGE6KiJdLCJtYXkiOlsidHJhdmVsOmJvb2tfZmxpZ2h0Il0sIm1heV9ub3QiOlsicGF5bWVudHM6Y2hhbmdlX21ldGhvZCIsInRyYXZlbDpib29rX2Zvcl9vdGhlcnMiLCJpZGVudGl0eTpzaGFyZV9kb2N1bWVudHMiXX0sInNpZyI6W3siYWxnIjoiRWREU0EiLCJieSI6InByaW5jaXBhbCIsImtpZCI6ImtleTpuSHE2SkgxTG1vdDV0VzZyR0NWMDVmak5sVUFvbWgtSldnYWVBRnRZczhvIiwidmFsdWUiOiJfMUdlVnlUMmRkQ19FemlaWWxDVUt3Z3RwTF9zZGxZQ0hOTXdZSS1tS2hiRk9VWTcyWkNLcUNaZXltbG1YUURhb3I3Mm9CSnVxbWZqVHJaWEJQbWtEUSJ9LHsiYWxnIjoiRWREU0EiLCJieSI6Imlzc3VlciIsImtpZCI6ImRpZDp3ZWI6d2FycmFudC5leGFtcGxlI2sxIiwidmFsdWUiOiIzZkM5Umt0U0EwZ1U2bXFyOXdBbGU5QzdRRmZxZy1LQS11TDlya1RVYVhWV1dIVXhtZWRUYkx4Z29SSHhoZF9UYUFkOTRWeXNfekI4VVl2WUR4UjhEQSJ9LHsiYWxnIjoiRWREU0EiLCJieSI6ImFnZW50IiwiZGlkIjoiZGlkOndlYjphZ2VudHMudHJpcHdpc2UuY29tIiwiaWF0IjoxNzkzNjEzMDYwLCJraWQiOiJkaWQ6d2ViOmFnZW50cy50cmlwd2lzZS5jb20jazEiLCJ2YWx1ZSI6Ik1hQmZZOUdaZWpPOS0wWnNHY2szNG1xZjdWa05FTDRSeFNWM0NqbDhYc2JfYjJYdmxNaUpySzFwVmhTUVA2LWpuNUR4MExfTW93RDBpdmtibGppVEFRIn1dLCJ0eXAiOiJ3YXJyYW50L21hbmRhdGUiLCJ2ZXIiOiIwLjIifQ"
   },
   "cases": [
     {
@@ -376,6 +377,38 @@
         "decision": "deny",
         "reason": "revoked",
         "failed_step": 3
+      }
+    },
+    {
+      "name": "allow_status_signed_by_rotated_issuer_key",
+      "chain": [
+        "wrt_01JBQ8Z7K4TRPWSE0000000000",
+        "wrt_01JBQ9F3M2FARESCT000000000"
+      ],
+      "action": {
+        "type": "travel:book_flight",
+        "amount": 47800,
+        "ccy": "USD",
+        "counterparty": "iata:SQ",
+        "hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+        "kid": "did:web:farescout.ai#k1",
+        "sig": "LGEzk5hQsvu33NCvOyoypLuT9cc33MyGktwHRrafjMogd6rjsbeSr-OWjEBWhnqXPX2JJsrbPgs0WJ_leEgICg"
+      },
+      "status": {
+        "status": {
+          "id": "wrt_01JBQ8Z7K4TRPWSE0000000000",
+          "status": "active",
+          "spent": 0,
+          "asof": 1793613120,
+          "ttl": 30
+        },
+        "kid": "did:web:warrant.example#k2",
+        "sig": "P50Wb_GYb38bC4VrJKE4aQGudSHeVG55MkCYuQxMwVRxLbO9v1fprYq-ruDPMr-uZYd4I_BJBmA5ugIXzlzLAg"
+      },
+      "expect": {
+        "decision": "allow",
+        "reason": null,
+        "failed_step": null
       }
     },
     {

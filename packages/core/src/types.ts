@@ -1,10 +1,10 @@
 /**
- * Warrant protocol v0.1 — core types.
+ * Warrant protocol v0.2 — core types.
  * Field names and semantics follow the Warrant Protocol Specification.
  * Amounts are integers in minor units (cents, paise). Times are Unix seconds unless named *Ms.
  */
 
-export const SPEC_VERSION = "0.1";
+export const SPEC_VERSION = "0.2";
 export const MANDATE_TYP = "warrant/mandate";
 export const MAX_MANDATE_LIFETIME_S = 90 * 24 * 3600;
 export const MAX_DEPTH = 4;
@@ -137,7 +137,7 @@ export interface Action {
   hash: string;
   /** Key id of the acting agent's signing key; MUST be a fragment of the acting mandate's agent DID. */
   kid: string;
-  /** base64url Ed25519 signature by the acting agent over the UTF-8 bytes of `hash`. */
+  /** base64url Ed25519 signature by the acting agent over JCS({ counterparty, hash }). */
   sig: string;
 }
 

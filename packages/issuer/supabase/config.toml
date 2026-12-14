@@ -1,0 +1,11 @@
+# Project settings that are pushed with `supabase config push --project-ref <ref>`.
+# Only the Data API section matters here: the issuer's tables live in the `warrant` schema, and the edge function
+# reaches them through the Data API, so that schema has to be exposed. Setting it here (and not with ALTER ROLE)
+# keeps it across Postgres upgrades.
+project_id = "vvnvwrefyrrapjhmpajr"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public", "warrant"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000

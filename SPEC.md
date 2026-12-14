@@ -1,10 +1,10 @@
 # Warrant Protocol Specification
 
-Draft v0.1 · 10 Nov 2026 · Ashan Clent · the editable original lives as a Claude doc; this file is its export.
+Draft v0.2 · 15 Dec 2026 · Ashan Clent · the editable original lives as a Claude doc; this file is its export.
 
 ## Status and scope
 
-Draft v0.1, implemented in [acaddicto/getwarrant](https://github.com/acaddicto/getwarrant) (core library, hosted issuer, Node and FastAPI drop-ins, demo). This spec defines how a human or organisation grants an AI agent a signed, scoped, revocable authority to act, and how any counterparty verifies that authority before acting on it. It is written so that a third party can implement an issuer, a verifier or an agent SDK from it alone.
+Draft v0.2, implemented in [acaddicto/getwarrant](https://github.com/acaddicto/getwarrant) (core library, hosted issuer, Node and FastAPI drop-ins, demo). Mandates carry `ver: "0.2"`; a v0.1 mandate is not valid under this draft, because v0.2 changed what an agent signs for an action (the counterparty is now part of it). Conformance vectors are in `vectors/v0.2.json`. This spec defines how a human or organisation grants an AI agent a signed, scoped, revocable authority to act, and how any counterparty verifies that authority before acting on it. It is written so that a third party can implement an issuer, a verifier or an agent SDK from it alone.
 
 In scope:
 
@@ -53,7 +53,7 @@ A mandate is a JWS-signed JSON object with media type `application/warrant-manda
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `typ` | string | yes | Always `warrant/mandate` |
-| `ver` | string | yes | Spec version, `0.1` |
+| `ver` | string | yes | Spec version, `0.2` |
 | `id` | string | yes | `wrt_` + 26-char ULID. Globally unique. |
 | `parent` | string | for sub-mandates | `id` of the mandate this one is delegated under. Absent at hop 1. |
 | `principal.root` | string | yes | Identity root identifier, e.g. `eudi-wallet`, `aadhaar`, `persona`, `okta:acme.com` |
@@ -72,7 +72,7 @@ A mandate is a JWS-signed JSON object with media type `application/warrant-manda
 | `limits.confirm_on` | string\[\] | no | Actions that always return `confirm` regardless of amount |
 | `limits.rate` | string | no | Max actions per window, e.g. `20/1h` |
 | `delegation.max_depth` | integer | yes | 0 forbids sub-mandates. Each sub-mandate carries `parent.max_depth - 1`. |
-| `delegation.attenuate` | boolean | yes | Always `true` in v0.1; reserved for future modes |
+| `delegation.attenuate` | boolean | yes | Always `true`; reserved for future modes |
 | `nbf`, `exp` | integer | yes | Unix seconds. `exp - nbf` MUST NOT exceed 90 days. |
 | `revocation` | URL | yes | Status endpoint for this mandate (see Revocation) |
 | `ledger` | URL | yes | Where verifiers post ledger records |
@@ -92,7 +92,7 @@ A mandate is a JWS-signed JSON object with media type `application/warrant-manda
 ```json
 {
   "typ": "warrant/mandate",
-  "ver": "0.1",
+  "ver": "0.2",
   "id": "wrt_01JBQ8Z7K4TRIPWISE",
   "principal": {
     "root": "eudi-wallet",
@@ -163,7 +163,7 @@ A sub-mandate's `sig[]` starts with a byte-for-byte copy of its parent's `sig[]`
 
 A verifier therefore checks a chain in three passes: hop 1's principal and issuer signatures over hop 1; for each sub-mandate, that its leading `sig[]` entries equal its parent's exactly and that `parent` names the hop before it; then each hop record against the delegating agent's key. A chain that passes is tamper-evident end to end: changing any hop's terms breaks that hop's signature, and swapping a parent breaks the copied entries.
 
-Depth is capped at 4 in v0.1 regardless of what a principal sets. Deeper chains have no demonstrated use and make the confirm path slow.
+Depth is capped at 4 regardless of what a principal sets. Deeper chains have no demonstrated use and make the confirm path slow.
 
 ### Confirm requests through the chain
 
@@ -197,9 +197,21 @@ The `revocation` URL answers `GET` with a short signed status:
 - A verifier MUST hold a status response no older than `ttl` seconds before returning `allow`. Default `ttl` is 30; issuers MAY set it lower for high-value mandates and MUST NOT set it above 300.
 - If the status endpoint is unreachable, the verifier MUST return `deny` for any action carrying an amount, and MAY return `allow` for zero-amount, reversible actions (search, read) if the cached status is under 24 hours old.
 - Issuers SHOULD also publish a signed revocation list (all ids revoked in the last 7 days) at a well-known path, so that high-volume counterparties can check locally and poll once.
-- Issuers SHOULD push revocation to counterparties that appear in the ledger of the revoked tree, so an in-flight session is cut rather than left to time out.
+- Issuers SHOULD push revocation to counterparties, so an in-flight session is cut rather than left to time out. See Revocation push.
 
 Revocation therefore reaches a counterparty no later than its cached status expires: for up to `ttl` seconds after a revoke, a verifier holding a fresh-enough status will still pass check 3. This is by design and is the price of a verifier that works when the issuer is slow. Counterparties that cannot tolerate the window set a lower `ttl` with the issuer or subscribe to revocation push; high-value actions SHOULD fetch status uncached.
+
+### Revocation push
+
+A counterparty MAY register one https address with the issuer (`POST /counterparties/hook` with `{ id, kid, url, at, sig }`, where `sig` is its registered key's signature over the JCS form of `{ hook: <url>, id, at }`; `url: null` removes it). The address MUST be a public hostname with no port or credentials, and for an `api:<hostname>` counterparty it MUST be on that hostname or a subdomain of it.
+
+When a mandate is revoked the issuer posts to the address of every registered counterparty that the tree's hop-1 `scope.counterparties` covers:
+
+```json
+{ "typ": "warrant/revocation", "issuer": "did:web:…", "root": "wrt_…", "revoked": ["wrt_…", "wrt_…"], "at": 1797271903, "sig": { "kid": "did:web:…#k1", "value": "…" } }
+```
+
+`sig.value` is the issuer's signature over the JCS form of the object without `sig`. A receiver MUST check that signature against the issuer's published keys and that `at` is within ten minutes, and then MUST discard any cached status for `root`; its next verification fetches a fresh status and fails check 3. A push changes nothing else: the signed status stays the only thing a verdict is computed from, so a forged push can cost one extra status read and a lost push costs at most `ttl` seconds. Delivery is attempted once; the issuer records the outcome.
 
 ### Effect on in-flight actions
 
@@ -225,7 +237,7 @@ The verifier takes a presented mandate chain and a proposed action and returns e
 
 1. Every signature in every hop verifies, and each hop's `parent` matches the id of the hop before it. Fail: `bad_signature`.
 2. `principal.assertion` is signed by a root the verifier trusts and has not expired. Fail: `principal_unverified`.
-3. `status` is `active`, `asof` is within `ttl`, and now is between `nbf` and `exp` at every hop. Fail: `revoked`, `expired` or `stale`.
+3. `status` is signed by a key of the issuer that co-signed hop 1 (the same identifier before `#`; the key itself may be newer, see Issuer keys), is `active`, `asof` is within `ttl`, and now is between `nbf` and `exp` at every hop. Fail: `revoked`, `expired` or `stale`.
 4. Each hop is equal to or narrower than its parent on every field in the attenuation table. Fail: `widened`.
 5. `action.type` is not in any hop's `may_not`, is in the effective `may`, and `action.counterparty` matches the effective `counterparties`. Fail: `out_of_scope`.
 6. If an amount is present: it is at or under effective `per_txn`; `status.spent` plus the amount is at or under effective `total`; the rate window has room. Fail: `over_limit`.
@@ -255,7 +267,7 @@ Checks 1 to 6 can only deny. Check 7 never denies; it routes a valid action to t
   "ledger_ref": "led_01JBQ9F3…", "ttl": 30, "sig": "…" }
 ```
 
-For `confirm` the response also carries `confirm_ref`, which the counterparty polls or subscribes to. The principal's signed reply flips it to `allow` or `deny`; after 15 minutes without a reply it expires to `deny`. `ttl` is how long the counterparty MAY act on an `allow` before it must verify again.
+For `confirm` the response also carries `confirm_ref`, which the counterparty polls or subscribes to. The principal's signed reply flips it to `allow` or `deny`. The reply is signed by the key on the mandate or, when that device is no longer available, by any passkey the principal currently has registered with the issuer; the issuer records which. After 15 minutes without a reply it expires to `deny`. `ttl` is how long the counterparty MAY act on an `allow` before it must verify again.
 
 ### Confirmed actions
 
@@ -267,7 +279,7 @@ A confirmation is good for one action. Before acting on it the counterparty rede
 
 ### One record per signed action
 
-A signed action is bound to one counterparty, but that counterparty (or anyone who saw the request) could present it again. The issuer therefore records at most one `allow` (or open `confirm`) per action hash in a mandate tree, and refuses another with `409 replayed`; the verifier turns that refusal into `deny` with reason `replayed`. A `confirm` that the principal declined or let expire may be asked again. An agent that means to repeat an identical action MUST make the description differ, for example with an idempotency key in the request body.
+A signed action is bound to one counterparty, but that counterparty (or anyone who saw the request) could present it again. The issuer therefore records at most one `allow` (or open `confirm`) per action hash in a mandate tree, and refuses another with `409 replayed`; the verifier turns that refusal into `deny` with reason `replayed`. A `confirm` that the principal declined or let expire may be asked again. An agent that means to repeat an identical action MUST make the description differ, for example with an idempotency key in the request body. The issuer SHOULD write a `deny` record of its own for a refused repeat, so the principal can see that it was attempted.
 
 The issuer has the last word on every `allow`. It appends under a lock on the tree and refuses the record with `409 over_limit` if another action filled the total first, or `409 revoked` if the tree is no longer active. A verifier that receives one of these MUST treat the action as denied with that reason.
 
@@ -279,7 +291,15 @@ The counterparty authenticates each hosted call with `auth: { kid, at, sig }`, w
 
 ### Agent and counterparty keys
 
-An agent identified as `did:web:<hostname>` proves control of the hostname by publishing `https://<hostname>/.well-known/warrant-agent.json` as `{ did, operator?, keys: [{ kid, public_key }] }`. A counterparty identified as `api:<hostname>` does the same with `/.well-known/warrant-counterparty.json` as `{ id, keys: [{ kid, public_key }] }`. The issuer fetches the document over https, without following redirects, when the key is registered, and marks the key verified when it is listed. A key id keeps its key, and a counterparty name keeps its first key, unless the domain publishes a change. Identifier schemes with no hostname (`iata:`) cannot be verified this way in v0.1.
+An agent identified as `did:web:<hostname>` proves control of the hostname by publishing `https://<hostname>/.well-known/warrant-agent.json` as `{ did, operator?, keys: [{ kid, public_key }] }`. A counterparty identified as `api:<hostname>` does the same with `/.well-known/warrant-counterparty.json` as `{ id, keys: [{ kid, public_key }] }`. The issuer fetches the document over https, without following redirects, when the key is registered, and marks the key verified when it is listed. A key id keeps its key, and a counterparty name keeps its first key, unless the domain publishes a change.
+
+A proof does not last. The issuer MUST read the document again at least once a day for a key that is in use. A key the domain no longer lists stops being verified at once. If the domain cannot be reached, the last good answer stands for at most seven days. A production issuer serves and accepts only keys that are currently verified, so withdrawing a key from the domain's document ends that key's authority within a day.
+
+Identifier schemes with no hostname (`iata:`) have nothing to fetch. For those the issuer's operator keeps an approved list: a name and key the operator has checked by other means are marked verified by hand and are not re-checked against a domain.
+
+### Issuer keys
+
+An issuer publishes every key it stands behind in its discovery document (`/.well-known/warrant.json`, `keys: [{ kid, alg, public_key, status }]`, `status` being `current` or `retired`). It signs with the current key only. To rotate, it adds a new current key under a new key id and keeps the old one listed as retired: mandates the old key co-signed stay valid, and their status is signed by the new key. A verifier MUST accept a status signed by any listed key of the same issuer identifier, and SHOULD re-read the discovery document when it meets an issuer key id it does not know. Removing a key from the document disowns it: every mandate it co-signed then fails check 1.
 
 An issuer MUST refuse a ledger record whose `sig.verifier` does not verify against a key registered for the record's `counterparty`. An issuer in production MUST NOT accept mandate requests from unverified agents or records from unverified counterparties.
 
@@ -331,10 +351,16 @@ A root is anything that can produce a `principal.assertion` with these propertie
 - Signed by a key the root publishes (JWKS or DID document).
 - Names a pairwise subject for this issuer, not a global identifier.
 - States the assurance level reached, using the same three-level scale as eIDAS and NIST 800-63: `low`, `substantial`, `high`.
-- Carries its own `exp`. Assertions SHOULD outlive the mandates built on them by at least the status `ttl`.
+- Carries its own `exp`. The assertion inside a mandate MUST stay valid for as long as the mandate does: check 2 fails once it expires. An issuer therefore either obtains an assertion that outlives the mandate or shortens the mandate to fit.
 - Discloses nothing else by default. Name, date of birth, nationality and address are not in the assertion; a counterparty that needs one asks for a separate selective-disclosure credential.
 
-### Roots planned for v0.1
+### Bridged roots
+
+Most identity providers do not issue Warrant assertions. An issuer MAY bridge one: the principal signs in at the provider with OpenID Connect, the issuer verifies the provider's id token (signature against the provider's published keys, issuer, audience, expiry, and a nonce the issuer handed out for that sign-in and accepts once), and then signs the assertion itself with a key it holds for that root. The subject is `pw_` followed by a hash of the provider's issuer, the provider's subject and this issuer's identifier, so the provider's own identifier never appears in a mandate. A bridged root's assurance level is set by the issuer's operator and MUST reflect what the provider actually established: an email-address login is `low`; an enterprise directory or a provider that checked a government document may be `substantial`.
+
+A counterparty that trusts a bridged root trusts the issuer's word that the sign-in happened. The principal's own signature on the mandate is still required and the issuer still cannot produce it.
+
+### Roots planned
 
 | Root id | Kind | Assurance | Notes |
 | --- | --- | --- | --- |
@@ -376,7 +402,7 @@ For MCP tools the same three values travel inside the tool arguments as `_warran
 
 ## Security considerations
 
-| Threat | Mitigation in v0.1 |
+| Threat | Mitigation |
 | --- | --- |
 | Agent compromised by prompt injection, asked to exceed its mandate | The verifier enforces scope and limits at the counterparty; the agent's intent is irrelevant. `may_not` and `confirm_over` are the principal's firebreaks. |
 | Stolen mandate replayed by another agent | A mandate is useless without the acting agent's key: every action is signed with the key in the hop record. Counterparties MUST check `action.sig`. |
@@ -386,6 +412,10 @@ For MCP tools the same three values travel inside the tool arguments as `_warran
 | A passkey signature obtained on another website | The issuer publishes the origins of its consent page in its discovery document; verifiers check the signature's origin and rp id against them. |
 | Sub-agent tries to widen scope | Check 4 recomputes attenuation over the whole chain on every verification. |
 | Two sub-agents each spend the parent's full total | `status.spent` is tracked per tree at the issuer; check 6 uses it. |
+| An issuer signing key has to be replaced | Keys are listed with a status; old mandates keep verifying under a retired key and new statuses are signed by the current one. Dropping a key from the list disowns it. |
+| An agent or counterparty loses control of its domain or withdraws a key | Domain proofs are re-read daily; a key the domain no longer publishes stops being served and accepted. |
+| A principal's signed-in browser is left open or stolen | Sessions last an hour and can be ended, singly or all at once; a session alone cannot approve or confirm anything, which takes a passkey. |
+| Principal loses the device that holds their passkey | They sign in again through the identity root, register a passkey on a new device, and can confirm or revoke. Existing mandates are untouched. This makes the root sign-in the recovery path, so its assurance bounds the whole arrangement. |
 | Principal's passkey stolen | Mandates are the blast radius: an attacker can issue new ones, not raise existing ones. Roots at `high` assurance SHOULD require a fresh root presentation for mandates above a configurable amount. |
 | Issuer compromised | Issuer signatures alone are not enough; the principal's signature is also required, and the issuer cannot forge it. The issuer can revoke falsely; that is visible in the ledger and is the main reason the ledger is hash-chained. |
 | Issuer unavailable | Verifiers fail closed for spend and fail open briefly for zero-amount actions. Issuers SHOULD run status endpoints as static signed objects behind a CDN. |
@@ -401,7 +431,8 @@ For MCP tools the same three values travel inside the tool arguments as `_warran
 - [ ] A standard action-type registry, or namespaces owned by counterparties. Start with counterparties owning their namespaces.
 - [ ] Liability text to attach to a mandate so that a signed mandate reads as an authorisation under the principal's local law. Needs counsel in at least EU, US and India.
 - [ ] Whether to allow a `max_depth` above 2 before someone demonstrates a need.
-- [ ] Revocation push: how counterparties subscribe, and whether a verifier that ignores a push it was sent remains conformant.
+- [x] Revocation push: counterparties register an address; see Revocation push. A verifier that ignores a push remains conformant, because the status `ttl` still bounds the delay.
+- [ ] Revocation push is attempted once. Whether issuers should retry, and for how long.
 - [x] WebAuthn principal keys: hop 0 is an ES256/WebAuthn signature from a passkey (`p256:` keys). Open: cross-device passkey use when the rp id changes domain; the rp id binds credentials to the consent page's host.
 
 ## Sources

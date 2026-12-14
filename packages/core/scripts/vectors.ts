@@ -1,5 +1,5 @@
 /**
- * Emits vectors/v0.1.json: deterministic mandates, chains, actions, statuses and the verdicts
+ * Emits vectors/v0.2.json: deterministic mandates, chains, actions, statuses and the verdicts
  * a conforming verifier MUST return for each. Other implementations run these to prove conformance.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,6 +20,7 @@ const cases = [
   { name: "deny_bad_signature_rogue_agent", chain: [tripwise, farescout], action: action({ by: keys.rogue }), status: status() },
   { name: "deny_bad_signature_signed_for_other_counterparty", chain: [tripwise, farescout], action: { ...action({ counterparty: "iata:QF" }), counterparty: "iata:SQ" }, status: status() },
   { name: "deny_revoked", chain: [tripwise, farescout], action: action(), status: status({ status: "revoked", reason: "principal" }) },
+  { name: "allow_status_signed_by_rotated_issuer_key", chain: [tripwise, farescout], action: action(), status: status({}, undefined, keys.issuerNext) },
   { name: "deny_stale_status", chain: [tripwise, farescout], action: action(), status: status({}, NOW - 200) },
   { name: "deny_out_of_scope_may_not", chain: [tripwise], action: action({ by: keys.tripwise, type: "payments:change_method", amount: undefined, ccy: undefined }), status: status() },
   { name: "deny_out_of_scope_subagent_hotel", chain: [tripwise, farescout], action: action({ type: "travel:book_hotel", counterparty: "api:booking.com" }), status: status() },
@@ -28,7 +29,7 @@ const cases = [
 ];
 
 const out = {
-  spec: "warrant/0.1",
+  spec: "warrant/0.2",
   generated_by: "@getwarrant/core",
   context: {
     now: NOW,
@@ -50,6 +51,6 @@ const out = {
 };
 
 mkdirSync(new URL("../../../vectors/", import.meta.url), { recursive: true });
-writeFileSync(new URL("../../../vectors/v0.1.json", import.meta.url), JSON.stringify(out, null, 2));
+writeFileSync(new URL("../../../vectors/v0.2.json", import.meta.url), JSON.stringify(out, null, 2));
 console.log(`wrote ${out.cases.length} cases`);
 for (const c of out.cases) console.log(`  ${c.name.padEnd(36)} ${c.expect.decision}${c.expect.reason ? " · " + c.expect.reason : ""}`);

@@ -88,7 +88,7 @@ a{color:var(--accent)}
   const PINNED = document.querySelector('meta[name="warrant-issuer"]').content;
   const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   const BASE = ((LOCAL ? Q.get("issuer") : "") || PINNED).replace(/\/$/, "");
-  const AUTH_KEY = "warrant.assertion", PK_KEY = "warrant.passkey";
+  const AUTH_KEY = "warrant.session", PK_KEY = "warrant.passkey";
   let assertion = sessionStorage.getItem(AUTH_KEY) || "";
   const remembered = () => { try { return localStorage.getItem(PK_KEY) || ""; } catch { return ""; } };
   const remember = (id) => { try { localStorage.setItem(PK_KEY, id); } catch {} };
@@ -100,21 +100,44 @@ a{color:var(--accent)}
     if (!r.ok) throw Object.assign(new Error(j.message || j.error || r.status), { code: j.error, status: r.status });
     return j;
   };
-  let me, open = new Set(), notice = "";
+  let me, open = new Set(), notice = "", disco;
 
-  function signIn(err) {
+  // Sign-in: whatever the issuer's discovery document offers. A provider sign-in leaves this page and comes back
+  // through /auth; the demo wallet (development issuers only) takes any name.
+  const signInHtml = (opts, err) => {
+    const oidc = opts.filter((o) => o.kind === "oidc"), demo = opts.some((o) => o.kind === "demo");
+    return oidc.map((o) => '<div class="row"><button class="btn primary" data-oidc="' + esc(o.root) + '">Continue with ' + esc(o.label) + "</button></div>").join("") +
+      (demo ? '<div class="row"><input type="text" id="demoName" placeholder="Your name (demo wallet)" autocomplete="off"><button class="btn' + (oidc.length ? "" : " primary") + '" id="demoBtn">Sign in with demo wallet</button></div><p style="font-size:12.5px;color:var(--muted)">The demo wallet is for trying things out: it takes any name and proves nothing about who you are.</p>' : "") +
+      (!oidc.length && !demo ? '<div class="err">This issuer has no sign-in provider set up.</div>' : "") + (err ? '<div class="err">' + esc(err) + "</div>" : "");
+  };
+  const wireSignIn = (onDone, onErr) => {
+    document.querySelectorAll("[data-oidc]").forEach((b) => (b.onclick = async () => {
+      try {
+        const r = await api("POST", "/auth/oidc/start", { root: b.dataset.oidc }, false);
+        const state = b64u(crypto.getRandomValues(new Uint8Array(16)));
+        sessionStorage.setItem("warrant.oidc", JSON.stringify({ state, root: b.dataset.oidc, back: location.pathname + location.search }));
+        location.assign(r.authorization_url + "&state=" + state);
+      } catch (e) { onErr(e.message); }
+    }));
+    const go = async () => {
+      try { const r = await api("POST", "/dev/assertion", { sub: $("demoName").value }, false); assertion = r.session; sessionStorage.setItem(AUTH_KEY, assertion); await onDone(); }
+      catch (e) { onErr(e.message); }
+    };
+    if ($("demoBtn")) { $("demoBtn").onclick = go; $("demoName").onkeydown = (e) => { if (e.key === "Enter") go(); }; }
+  };
+  const endSession = async () => { try { if (assertion) await api("POST", "/session/end", {}); } catch {} sessionStorage.removeItem(AUTH_KEY); assertion = ""; };
+
+  async function signIn(err) {
     $("title").textContent = "Sign in to see what your agents may do.";
     $("who").textContent = "";
-    $("stage").innerHTML = '<div class="sec"><p>Your identity root vouches for who you are. This instance accepts the development root <b>demo-wallet</b>: sign in with the name you used when you approved a mandate.</p>' +
-      '<div class="row"><input type="text" id="demoName" placeholder="Your name (demo wallet)" autocomplete="off"><button class="btn primary" id="demoBtn">Sign in with demo wallet</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>";
-    const go = async () => {
-      try { const r = await api("POST", "/dev/assertion", { sub: $("demoName").value }, false); assertion = r.assertion; sessionStorage.setItem(AUTH_KEY, assertion); await load(); }
-      catch (e) { signIn(e.message); }
-    };
-    $("demoBtn").onclick = go;
-    $("demoName").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    try { disco = disco || (await api("GET", "/.well-known/warrant.json", undefined, false)); } catch (e) { $("stage").innerHTML = '<div class="sec"><div class="err">The issuer cannot be reached right now: ' + esc(e.message) + "</div></div>"; return; }
+    $("stage").innerHTML = '<div class="sec"><p>Sign in the same way you did when you approved a mandate. Your sign-in provider vouches for who you are; Warrant never sees your password.</p>' + signInHtml(disco.sign_in || [], err) + "</div>";
+    wireSignIn(load, signIn);
   }
-  function signOut() { sessionStorage.removeItem(AUTH_KEY); assertion = ""; me = null; signIn(); }
+  async function signOut(everywhere) {
+    if (everywhere === true) { try { await api("POST", "/session/end", { everywhere: true }); } catch {} }
+    await endSession(); me = null; signIn();
+  }
 
   async function createPasskey() {
     const { publicKey } = await api("POST", "/passkeys/options");
@@ -134,9 +157,9 @@ a{color:var(--accent)}
   async function load() {
     try { me = await api("GET", "/me"); } catch (e) { assertion = ""; sessionStorage.removeItem(AUTH_KEY); return signIn(e.status === 401 ? "" : e.message); }
     const [{ mandates, agents }, { confirmations }] = await Promise.all([api("GET", "/mandates"), api("GET", "/confirmations")]);
-    const name = me.sub.replace(/^pw_demo_/, "");
-    $("who").innerHTML = esc(name + " · " + me.root) + ' · <button class="btn ghost small" id="signOut" style="height:auto;padding:0">Sign out</button>';
-    $("signOut").onclick = signOut;
+    $("who").innerHTML = esc(me.display + " · " + me.root) + ' · <button class="btn ghost small" id="signOut" style="height:auto;padding:0">Sign out</button> · <button class="btn ghost small" id="signOutAll" style="height:auto;padding:0">Sign out everywhere</button>';
+    $("signOut").onclick = () => signOut();
+    $("signOutAll").onclick = () => signOut(true);
     const roots = mandates.filter((m) => !m.parent_id), now = Date.now();
     const state = (m) => (m.status === "active" && new Date(m.exp).getTime() < now ? "expired" : m.status);
     const live = roots.filter((m) => state(m) === "active");
@@ -198,8 +221,8 @@ a{color:var(--accent)}
         '<dt>Mandate</dt><dd class="mono">' + esc(M.id) + "</dd></dl>";
       const rows = led.records.map((r) => {
         const rec = r.record || {}, reply = rec.kind === "confirm_reply";
-        const what = reply ? "you confirmed" : act(rec.action && rec.action.type);
-        const who = reply ? "you" : ((rec.agent && rec.agent.did) || (rec.mandate && rec.mandate.agent) || "").replace(/^did:web:/, "");
+        const what = reply ? "you confirmed" : act(rec.action && rec.action.type) + (rec.kind === "refused" ? " (repeat attempt)" : "");
+        const who = reply ? "you" : String(typeof rec.agent === "string" ? rec.agent : "").replace(/^did:web:/, "");
         return '<tr data-d="' + esc(r.decision) + '"><td>' + esc(when(r.at)) + "</td><td>" + esc(what) + "</td><td>" + esc(who) + "</td><td>" + esc(r.counterparty) + '</td><td class="num">' + esc(r.amount != null ? fmt(r.amount, ccy) : "") + "</td><td>" + '<span class="pill ' + ({ allow: "good", deny: "bad", confirm: "warn" }[r.decision]) + '" style="margin:0">' + esc(r.decision === "confirm" ? "asked you" : r.decision === "allow" ? "allowed" : "refused") + "</span>" + (r.reason ? " " + esc(String(r.reason).replace(/_/g, " ")) : "") + "</td></tr>";
       }).join("");
       box.innerHTML = kv +
@@ -208,7 +231,7 @@ a{color:var(--accent)}
       const err = box.querySelector("[data-err]");
       const rv = box.querySelector("[data-revoke]");
       if (rv) rv.onclick = async () => {
-        if (!confirm("Revoke this mandate? The agent and every sub-agent it handed authority to lose it. Counterparties stop honouring it within about 30 seconds. This cannot be undone.")) return;
+        if (!confirm("Revoke this mandate? The agent and every sub-agent it handed authority to lose it. Counterparties that asked to be told hear at once; the rest stop honouring it within about 30 seconds. This cannot be undone.")) return;
         rv.disabled = true;
         try { await api("POST", "/mandates/" + id + "/revoke", { reason: "revoked by principal" }); await load(); } catch (e) { err.textContent = e.message; rv.disabled = false; }
       };
@@ -233,7 +256,7 @@ a{color:var(--accent)}
 
   // Confirms arrive while the page is open; pick them up without a reload, but never while a mandate is being read.
   setInterval(() => { if (me && assertion && !document.hidden && !open.size) load().catch(() => {}); }, 15000);
-  (assertion ? load() : Promise.resolve(signIn())).catch((e) => { $("title").textContent = "Could not load your mandates."; $("stage").innerHTML = '<div class="sec"><div class="err">' + esc(e.message) + "</div></div>"; });
+  (assertion ? load() : signIn()).catch((e) => { $("title").textContent = "Could not load your mandates."; $("stage").innerHTML = '<div class="sec"><div class="err">' + esc(e.message) + "</div></div>"; });
 })();
 </script>
 </body>
