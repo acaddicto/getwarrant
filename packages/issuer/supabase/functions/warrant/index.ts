@@ -27,6 +27,7 @@
 //   POST /auth/oidc                        { root, id_token } → a session, once the provider's id token checks out
 //   POST /session/end                      sign out; { everywhere: true } ends every session of the principal (principal auth)
 //   POST /counterparties/hook              { id, kid, url, at, sig } → where to push revocations for that counterparty
+//   POST /counterparties/usage             { id, kid, at, sig, months? } → that counterparty's verified actions by month
 //   GET  /health                           200 when the issuer can reach its database, 503 otherwise
 //   POST /mandates                         agent registers a sub-mandate it issued            { token }
 //   GET  /mandates                         principal's mandates                                (principal auth)
@@ -116,6 +117,8 @@ const RETIRED_KEYS = env("WARRANT_ISSUER_RETIRED", false).split(",").map((s) => 
   const i = s.indexOf(":");
   return { kid: `${ISSUER_DID}#${s.slice(0, i)}`, publicKey: unb64url(s.slice(i + 1)) };
 }).filter((k) => k.publicKey.length === 32 && k.kid !== ISSUER_KEY.kid);
+// Verified actions a counterparty may record each month before any charge, unless its plan says otherwise.
+const FREE_ACTIONS = Math.max(0, Number(env("WARRANT_FREE_ACTIONS", false)) || 1000);
 const STATUS_TTL_S = Math.min(300, Math.max(5, Number(env("WARRANT_STATUS_TTL", false)) || 30));
 const SESSION_S = 3600;
 const CONSENT_BASE = env("WARRANT_CONSENT_BASE", false) || `${PUBLIC_BASE}/consent`;
@@ -437,7 +440,13 @@ async function treeStatus(rootRow: any) {
 }
 
 // Countersign a verifier's record, append it to the tree's chain, bump spend, open a confirmation if needed.
-async function appendRecord(rec: LedgerRecord, rootId: string) {
+/** Counts one verified action (or one dry run) for a counterparty. Metering never changes a verdict: a failure is logged. */
+async function meter(counterparty: string, decision: string, hosted: boolean, dry = false) {
+  const { error } = await db.rpc("bump_usage", { p_counterparty: counterparty, p_decision: decision, p_hosted: hosted, p_dry: dry });
+  if (error) console.error("usage not counted for", counterparty, error.message);
+}
+
+async function appendRecord(rec: LedgerRecord, rootId: string, hosted = false) {
   const signed = signRecordAsIssuer(rec, ISSUER_KEY);
   const hash = recordHash(signed);
   const bump = rec.decision === "allow" && rec.action.amount !== undefined;
@@ -460,6 +469,7 @@ async function appendRecord(rec: LedgerRecord, rootId: string) {
     if (error.message.includes("not_active")) throw new HttpError(409, "revoked", "the mandate is no longer active");
     throw new HttpError(500, "db", error.message);
   }
+  await meter(rec.counterparty, rec.decision, hosted);
   if (rec.decision === "confirm") {
     const ref = rec.confirm?.ref ?? "cfm_" + ulid();
     await db.from("confirmations").insert({ ref, root_id: rootId, mandate_id: rec.mandate.id, ledger_ref: rec.ref, action_type: rec.action.type, amount: rec.action.amount ?? null, counterparty: rec.counterparty, action_hash: rec.action.hash, expires_at: new Date(Date.now() + 15 * 60_000).toISOString() });
@@ -534,7 +544,7 @@ async function route(req: Request, path: string): Promise<Response> {
       keys: [{ kid: ISSUER_KEY.kid, alg: "EdDSA", public_key: b64url(ISSUER_KEY.publicKey), status: "current" }, ...RETIRED_KEYS.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: b64url(k.publicKey), status: "retired" }))],
       status_ttl: STATUS_TTL_S,
       sign_in: await signInOptions(),
-      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, revocation_hook: `${PUBLIC_BASE}/counterparties/hook`, confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
+      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, revocation_hook: `${PUBLIC_BASE}/counterparties/hook`, usage: `${PUBLIC_BASE}/counterparties/usage`, confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
       principal_auth: "Authorization: Warrant-Principal <session token | root assertion token>",
       // origins: every page origin a principal's passkey signature may come from. dev_localhost: localhost is accepted too.
       webauthn: { rp_id: RP_ID, origin: WEBAUTHN_ORIGIN, allowed_origins: ALLOWED_ORIGINS, origins: [...new Set([WEBAUTHN_ORIGIN, ...ALLOWED_ORIGINS])], dev_localhost: await devMode(), alg: "ES256", note: "the consent page cannot be served from *.supabase.co (the relay forces text/plain); host it on an allowed origin" },
@@ -750,6 +760,22 @@ async function route(req: Request, path: string): Promise<Response> {
     const { error } = await db.from("counterparty_hooks").upsert({ counterparty: b.id, url: u.toString(), kid: b.kid, last_error: null });
     if (error) throw new HttpError(500, "db", error.message);
     return json(201, { id: b.id, url: u.toString() });
+  }
+  if (method === "POST" && path === "/counterparties/usage") {
+    await rateLimit(req, "counterparties", 30);
+    const b = await body<{ id: string; kid: string; at: number; sig: string; months?: number }>(req);
+    const pk = await counterpartyKey(String(b.id), String(b.kid));
+    if (!Number.isInteger(b.at) || Math.abs(nowS() - b.at) > 300) throw new HttpError(401, "stale", "at is more than five minutes off");
+    if (!verifyJson(String(b.sig), { usage: b.id, at: b.at }, pk)) throw new HttpError(401, "bad_signature", "sig must cover {usage: <id>, at}");
+    const n = Math.min(Math.max(Number.isInteger(b.months) ? b.months! : 3, 1), 24);
+    const { data: rows, error } = await db.from("usage").select("month, recorded, allowed, confirmed, denied, hosted, dry_runs").eq("counterparty", b.id).order("month", { ascending: false }).limit(n);
+    if (error) throw new HttpError(500, "db", error.message);
+    const { data: plan } = await db.from("counterparty_plans").select("plan, included").eq("counterparty", b.id).maybeSingle();
+    const included = plan?.included != null ? Number(plan.included) : FREE_ACTIONS;
+    return json(200, {
+      id: b.id, plan: plan?.plan ?? "preview", unit: "verified_action", included_per_month: included, billing: "none",
+      months: (rows ?? []).map((r) => ({ month: String(r.month).slice(0, 7), verified_actions: Number(r.recorded), allowed: Number(r.allowed), confirmed: Number(r.confirmed), denied: Number(r.denied), hosted: Number(r.hosted), dry_runs: Number(r.dry_runs), over_allowance: Math.max(0, Number(r.recorded) - included) })),
+    }, { "cache-control": "no-store" });
   }
   if (method === "GET" && seg[0] === "counterparties" && seg.length === 2) {
     await rateLimit(req, "keys", 1200);
@@ -1035,7 +1061,10 @@ async function route(req: Request, path: string): Promise<Response> {
         { chain, action: b.action, status },
         { now: nowS(), keys: (kid) => keyMap.get(kid) ?? principalKeyBytes(kid), trustedRoots, issuerId: ISSUER_DID, confirmedHash, webauthn: await mandateOrigin(chain[0]) },
       );
-      if (b.record === false) return json(200, { verdict });
+      if (b.record === false) {
+        if (b.auth) await meter(b.counterparty, verdict.decision, true, true); // only a signed caller is counted under its name
+        return json(200, { verdict });
+      }
       if (confirmedHash && verdict.decision === "allow") {
         // A confirmation is good for one action.
         const { data: used } = await db.from("confirmations").update({ redeemed_at: new Date().toISOString() }).eq("ref", b.confirm!).is("redeemed_at", null).select("ref");
@@ -1048,7 +1077,7 @@ async function route(req: Request, path: string): Promise<Response> {
       if (!actingRow) return json(200, { verdict, ledger: null, note: "acting mandate is not registered with this issuer; register sub-mandates at POST /mandates to get them ledgered" });
       const rec = signRecordAsVerifier(buildRecord({ verdict, chain, action: b.action, status, counterparty: b.counterparty, prev: await lastHash(rootRow.root_id) }), ISSUER_KEY);
       try {
-        return json(200, { verdict, ledger: await appendRecord(rec, rootRow.root_id) });
+        return json(200, { verdict, ledger: await appendRecord(rec, rootRow.root_id, true) });
       } catch (e) {
         if (e instanceof HttpError && e.code === "replayed") return json(200, { verdict: { ...verdict, decision: "deny", reason: "replayed" }, ledger: null, note: e.message });
         if (attempt < 4 && e instanceof HttpError && e.status === 409 && e.code !== "duplicate_ref") continue;

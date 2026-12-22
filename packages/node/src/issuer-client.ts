@@ -69,6 +69,14 @@ export class IssuerClient {
     if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(`revocation hook → ${res.status} ${j.error}: ${j.message ?? ""}`); }
   }
 
+  /** A counterparty's own usage by month, newest first. `sig` covers {usage: id, at}. */
+  async usage(id: string, kid: string, at: number, sig: string, months = 3): Promise<Usage> {
+    const res = await this.fetchImpl(`${this.base}/counterparties/usage`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, kid, at, sig, months }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`usage → ${res.status} ${j.error}: ${j.message ?? ""}`);
+    return j as Usage;
+  }
+
   async agentKeys(did: string): Promise<Map<string, Uint8Array>> {
     const hit = this.agentCache.get(did);
     if (hit && hit.until > Date.now()) return hit.keys;
@@ -112,4 +120,14 @@ export class IssuerClient {
   async confirmState(ref: string): Promise<{ decision: "allow" | "confirm" | "deny"; state: string; action_hash?: string; amount?: number | null }> {
     return this.get(`/confirm/${encodeURIComponent(ref)}`);
   }
+}
+
+/** What the issuer has counted for a counterparty. The unit is a verified action: one ledger record it accepted. */
+export interface Usage {
+  id: string;
+  plan: string;
+  unit: "verified_action";
+  included_per_month: number;
+  billing: string;
+  months: { month: string; verified_actions: number; allowed: number; confirmed: number; denied: number; hosted: number; dry_runs: number; over_allowance: number }[];
 }

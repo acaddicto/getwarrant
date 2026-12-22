@@ -179,7 +179,7 @@ a{color:var(--accent)}
     if (!roots.length) h += "<p>Nothing yet. A mandate appears here when you approve an agent's request.</p>";
     h += roots.map((m) => {
       const st = state(m), subs = mandates.filter((x) => x.root_id === m.id && x.parent_id).length, pct = m.total_limit ? Math.min(100, Math.round((m.spent / m.total_limit) * 100)) : 0;
-      return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " : "expired ") + esc(when(m.exp)) + (subs ? " · " + subs + " sub-agent" + (subs === 1 ? "" : "s") : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
+      return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " + esc(when(m.exp)) : st === "revoked" && m.revoked_at ? "revoked " + esc(when(m.revoked_at)) : st === "suspended" ? "suspended · runs until " + esc(when(m.exp)) : "expired " + esc(when(m.exp))) + (subs ? " · " + subs + " sub-agent" + (subs === 1 ? "" : "s") : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
     }).join("") + "</div>";
 
     const here = remembered();

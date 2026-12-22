@@ -16,6 +16,7 @@ import {
 } from "@getwarrant/core";
 import { verifyJson } from "@getwarrant/core";
 import { IssuerClient } from "./issuer-client.js";
+import type { Usage } from "./issuer-client.js";
 
 export interface VerifierOptions {
   /** Issuer base URL, e.g. https://api.getwarrant.dev or the Supabase function URL. */
@@ -100,6 +101,13 @@ export class Verifier {
       }
       return r;
     }).catch((e) => { this.registered = undefined; throw e; }));
+  }
+
+  /** What the issuer has counted for this counterparty, by month, newest first. The unit is a verified action. */
+  async usage(months = 3): Promise<Usage> {
+    await this.register();
+    const at = Math.floor(Date.now() / 1000);
+    return this.issuer.usage(this.counterparty, this.opts.key.kid, at, signJson({ usage: this.counterparty, at }, this.opts.key.secretKey), months);
   }
 
   /**

@@ -89,6 +89,27 @@ values ('<their key id>', 'iata:SQ', '<their base64url Ed25519 public key>', now
 
 Set a new `WARRANT_ISSUER_SECRET`, set `WARRANT_ISSUER_KID` to a fragment not used before (`k2`), and add the old key to `WARRANT_ISSUER_RETIRED` as `k1:<old public key>` (comma separated if there are several; the public key is in the discovery document before you rotate). Mandates the old key co-signed keep verifying; statuses and new mandates are signed by the new key, and verifiers follow through the discovery document. Leaving the old key out of `WARRANT_ISSUER_RETIRED` disowns it and every mandate it signed. Bridged sign-in keys are derived from the secret too, so they change with it: counterparties have to pick up the new root keys from `GET /roots`, and mandates issued under the old root key stop verifying. Rotate when few long mandates are outstanding.
 
+### Usage and plans
+
+The issuer counts, per counterparty and calendar month (UTC), every **verified action**: one ledger record it accepted for that counterparty, whether the counterparty verified locally and posted the record or asked the hosted verifier. Allow, confirm and deny each count once; a confirmed action is not counted a second time when it is carried out. Replayed attempts the issuer records itself, and dry runs (`record: false`), are not billable; signed dry runs are counted separately.
+
+A counterparty reads its own count with `POST /counterparties/usage` (`{ id, kid, at, sig }`, `sig` over `{usage: id, at}`), or `verifier.usage()` in Node and `await verifier.usage()` in Python. Nothing is charged and nothing is refused for going over: the answer says `"billing": "none"`.
+
+The monthly allowance is `WARRANT_FREE_ACTIONS` (default 1000). To put one counterparty on different terms:
+
+```sql
+insert into warrant.counterparty_plans (counterparty, plan, included, note)
+values ('api:booking.com', 'pilot', 50000, 'design partner')
+on conflict (counterparty) do update set plan = excluded.plan, included = excluded.included, note = excluded.note;
+```
+
+The operator's view of a month:
+
+```sql
+select counterparty, recorded, allowed, confirmed, denied, hosted, dry_runs
+from warrant.usage where month = date_trunc('month', now())::date order by recorded desc;
+```
+
 ### Watching it
 
 `GET /health` answers 200 only when the database can be read. `.github/workflows/uptime.yml` asks every half hour and fails (which emails the repository owner) when the issuer or the site is down. A request that cannot reach the database is answered `503 unavailable`, never with an empty result.

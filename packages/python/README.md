@@ -82,6 +82,10 @@ One thing to know when building JSON by hand: canonical JSON keeps `null` and dr
 pip install -e ".[test]" && pytest
 ```
 
+### Reading your usage
+
+`await verifier.usage()` returns what the issuer has counted for your service by month: verified actions (one per decision it recorded for you), split by outcome, and the monthly allowance. Nothing is billed while Warrant is in preview.
+
 ### Hearing about revocations at once
 
 A local verifier caches the mandate's status for the issuer's `ttl` (30 seconds by default), so a revoked mandate can be honoured for that long. To close the gap, give the issuer a public https address on your own domain and route it to the verifier:

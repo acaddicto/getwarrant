@@ -50,6 +50,10 @@ await api("POST", "/counterparties", { id: "api:booking.com", kid: hotel.kid, pu
 const impostor = keyPairFromSecret("did:web:evil.example#k", seed(66));
 await api("POST", "/counterparties", { id: "iata:SQ", kid: impostor.kid, public_key: b64url(impostor.publicKey) }).then(() => assert(false, "second key for iata:SQ accepted"), (e) => assert(/id_taken/.test(String(e)), "a taken counterparty name is refused"));
 log("counterparty keys registered; a second claim on iata:SQ refused");
+const usageAs = (k: typeof airline, id: string, signedId = id) => { const at = now(); return api("POST", "/counterparties/usage", { id, kid: k.kid, at, sig: signJson({ usage: signedId, at }, k.secretKey) }); };
+const month = new Date().toISOString().slice(0, 7);
+const used = async (k: typeof airline, id: string) => (await usageAs(k, id)).months.find((m: any) => m.month === month) ?? { verified_actions: 0, allowed: 0, confirmed: 0, denied: 0, hosted: 0, dry_runs: 0 };
+const usage0 = { sq: await used(airline, "iata:SQ"), bk: await used(hotel, "api:booking.com") };
 
 // Tripwise asks for a mandate.
 const draft = {
@@ -206,4 +210,11 @@ log(`revoked ${rev.revoked.length} mandates · verifier now returns deny · revo
 await new Promise((r) => setTimeout(r, 4000));
 if (!process.env.KEEP_HOOK) await hookAs(airline, "iata:SQ", null);
 assert(recordHash(r1) === l1.hash, "issuer and verifier agree on the record hash");
+const u1 = await usageAs(airline, "iata:SQ"), sq = await used(airline, "iata:SQ"), bk = await used(hotel, "api:booking.com");
+assert(u1.unit === "verified_action" && u1.included_per_month >= 0 && u1.billing === "none", "usage states its unit, allowance and that nothing is billed");
+assert(sq.verified_actions > usage0.sq.verified_actions && sq.allowed > usage0.sq.allowed, "the airline's verified actions were counted");
+assert(sq.verified_actions - usage0.sq.verified_actions === (sq.allowed - usage0.sq.allowed) + (sq.confirmed - usage0.sq.confirmed) + (sq.denied - usage0.sq.denied), "every counted action has one outcome");
+await usageAs(impostor, "iata:SQ").then(() => assert(false, "impostor read usage"), (e) => assert(/counterparty_unknown/.test(String(e)), "only the counterparty reads its usage"));
+await usageAs(airline, "iata:SQ", "api:booking.com").then(() => assert(false, "unsigned usage read accepted"), (e) => assert(/bad_signature/.test(String(e)), "a usage read must be signed for that name"));
+log(`usage: iata:SQ +${sq.verified_actions - usage0.sq.verified_actions} verified actions this run (${sq.hosted - usage0.sq.hosted} hosted), api:booking.com +${bk.verified_actions - usage0.bk.verified_actions}; replays are not counted`);
 console.log("\nall good");

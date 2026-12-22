@@ -1062,6 +1062,18 @@ class LocalWarrantVerifier(_VerifierBase):
             b = _body(r)
             raise IssuerError("revocation hook", r.status_code, b.get("error", ""), b.get("message", ""))
 
+    async def usage(self, months: int = 3) -> dict:
+        """What the issuer has counted for this service, by month, newest first. The unit is a verified action: one
+        ledger record the issuer accepted from it."""
+        await self.register()
+        at = int(time.time())
+        sig = sign_json({"usage": self.counterparty, "at": at}, self._pair.secret_key)
+        r = await self._client.post(f"{self.issuer}/counterparties/usage", json={"id": self.counterparty, "kid": self._key_id, "at": at, "sig": sig, "months": months})
+        b = _body(r)
+        if r.status_code >= 400:
+            raise IssuerError("usage", r.status_code, b.get("error", ""), b.get("message", ""))
+        return b
+
     async def accept_revocation(self, body: Any) -> bool:
         """Take a revocation the issuer pushed: {typ: "warrant/revocation", issuer, root, revoked, at, sig: {kid, value}}.
         If the issuer signed it and it is recent, the cached status of that tree is dropped, so the next check asks the
