@@ -217,4 +217,26 @@ assert(sq.verified_actions - usage0.sq.verified_actions === (sq.allowed - usage0
 await usageAs(impostor, "iata:SQ").then(() => assert(false, "impostor read usage"), (e) => assert(/counterparty_unknown/.test(String(e)), "only the counterparty reads its usage"));
 await usageAs(airline, "iata:SQ", "api:booking.com").then(() => assert(false, "unsigned usage read accepted"), (e) => assert(/bad_signature/.test(String(e)), "a usage read must be signed for that name"));
 log(`usage: iata:SQ +${sq.verified_actions - usage0.sq.verified_actions} verified actions this run (${sq.hosted - usage0.sq.hosted} hosted), api:booking.com +${bk.verified_actions - usage0.bk.verified_actions}; replays are not counted`);
+
+// A person writes a mandate themselves; the agent collects it by mandate id.
+const ownDraft = { purpose: "Find me flights", scope: { may: ["travel:search"], counterparties: ["iata:*"] }, limits: {}, delegation: { max_depth: 0, attenuate: true }, exp: now() + 3 * 86400 };
+await api("POST", "/requests/own", { agent: { did: "did:web:nobody.invalid" }, draft: ownDraft }, AUTH).then(() => assert(false, "mandate written for an unregistered agent"), (e) => assert(/agent_unknown/.test(String(e)), "a person can only name a registered agent"));
+await api("POST", "/requests/own", { agent: { did: "did:web:farescout.ai" }, draft: ownDraft }).then(() => assert(false, "unsigned-in person filed a request"), (e) => assert(/→ 401/.test(String(e)), "writing a mandate needs a sign-in"));
+await api("POST", "/requests/own", { agent: { did: "did:web:farescout.ai" }, draft: { ...ownDraft, limits: { total: 5000 } } }, AUTH).then(() => assert(false, "half a spend limit accepted"), (e) => assert(/malformed/.test(String(e)), "spend limits must be complete"));
+const own = await api("POST", "/requests/own", { agent: { did: "did:web:farescout.ai" }, draft: ownDraft }, AUTH);
+const ownShown = await api("GET", `/requests/${own.request_id}`);
+assert(ownShown.started_by_principal === true && ownShown.draft.started_by === undefined && ownShown.agent.did === "did:web:farescout.ai", "the consent page is told the person wrote it, not who they are");
+const stranger = `Warrant-Principal ${issueRootAssertion({ root: "demo-wallet", sub: "pw_e2e_other_" + Date.now().toString(36), aud: disco.issuer, level: "high", iat: now(), exp: now() + 3600 }, root)}`;
+await api("POST", `/requests/${own.request_id}/prepare`, { key: principal.kid }, stranger).then(() => assert(false, "someone else approved a person's own request"), (e) => assert(/wrong_principal/.test(String(e)), "only its author can approve it"));
+const ownPrep = await api("POST", `/requests/${own.request_id}/prepare`, { key: principal.kid }, AUTH);
+const ownOut = await api("POST", `/requests/${own.request_id}/approve`, { sig: signJson(JSON.parse(ownPrep.payload_to_sign), principal.secretKey) }, AUTH);
+const collectAs = (k: typeof tripwise, id: string) => { const at = now(); return api("GET", `/mandates/${id}/token`, undefined, undefined, { "warrant-agent": `${k.kid}:${at}:${signJson({ poll: id, at }, k.secretKey)}` }); };
+const collected = await collectAs(farescout, ownOut.mandate_id);
+const ownMandate = decodeMandate(collected.token);
+assert(collected.token === ownOut.token && ownMandate.agent.did === "did:web:farescout.ai" && ownMandate.scope.may.join() === "travel:search" && ownMandate.limits.total === undefined && ownMandate.delegation.max_depth === 0, "the named agent collects exactly what the person signed");
+await collectAs(tripwise, ownOut.mandate_id).then(() => assert(false, "another agent collected it"), (e) => assert(/→ 404/.test(String(e)), "no other agent can collect it"));
+await api("GET", `/mandates/${ownOut.mandate_id}/token`).then(() => assert(false, "collected without a signature"), (e) => assert(/agent_required/.test(String(e)), "collecting needs the agent's signature"));
+await api("POST", `/mandates/${ownOut.mandate_id}/revoke`, { reason: "e2e" }, AUTH);
+await collectAs(farescout, ownOut.mandate_id).then(() => assert(false, "revoked mandate collected"), (e) => assert(/revoked/.test(String(e)), "a revoked mandate is not handed out"));
+log(`a person wrote mandate ${ownOut.mandate_id} for farescout.ai; only that agent could collect it, and not after revocation`);
 console.log("\nall good");

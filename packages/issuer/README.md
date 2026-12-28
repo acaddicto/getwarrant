@@ -89,11 +89,19 @@ values ('<their key id>', 'iata:SQ', '<their base64url Ed25519 public key>', now
 
 Set a new `WARRANT_ISSUER_SECRET`, set `WARRANT_ISSUER_KID` to a fragment not used before (`k2`), and add the old key to `WARRANT_ISSUER_RETIRED` as `k1:<old public key>` (comma separated if there are several; the public key is in the discovery document before you rotate). Mandates the old key co-signed keep verifying; statuses and new mandates are signed by the new key, and verifiers follow through the discovery document. Leaving the old key out of `WARRANT_ISSUER_RETIRED` disowns it and every mandate it signed. Bridged sign-in keys are derived from the secret too, so they change with it: counterparties have to pick up the new root keys from `GET /roots`, and mandates issued under the old root key stop verifying. Rotate when few long mandates are outstanding.
 
+### A mandate the person writes themselves
+
+A person does not have to wait for an agent to ask. On `/account`, **New mandate** takes the agent's address, what it may do, where, spend limits and a lifetime, and files `POST /requests/own` (`{ agent: { did }, draft }`, principal auth). Nothing is issued at that point: the person is sent to the same consent page, reads the terms back and signs with a passkey. The request is tied to its author, so nobody else can approve it. Outside development mode the agent must have a domain-verified key.
+
+The agent has not asked for anything, so it is not polling. The person passes on the mandate id (`wrt_...`), which is not a secret, and the agent collects the token with `GET /mandates/:id/token`, signed the same way as the request poll (`Warrant-Agent: <kid>:<at>:<sig over {poll: id, at}>`), or `agent.collectMandate(id)` in Node. Only a key of the agent the mandate names gets an answer; anyone else gets 404, and a revoked mandate is not handed out.
+
 ### Usage and plans
 
 The issuer counts, per counterparty and calendar month (UTC), every **verified action**: one ledger record it accepted for that counterparty, whether the counterparty verified locally and posted the record or asked the hosted verifier. Allow, confirm and deny each count once; a confirmed action is not counted a second time when it is carried out. Replayed attempts the issuer records itself, and dry runs (`record: false`), are not billable; signed dry runs are counted separately.
 
 A counterparty reads its own count with `POST /counterparties/usage` (`{ id, kid, at, sig }`, `sig` over `{usage: id, at}`), or `verifier.usage()` in Node and `await verifier.usage()` in Python. Nothing is charged and nothing is refused for going over: the answer says `"billing": "none"`.
+
+To look at it in a browser, `verifier.usageLink()` (Node) or `await verifier.usage_link()` (Python) returns a link to the usage page (`web/usage.html`, served at `/usage`; its address is `endpoints.usage_page` in the discovery document). The link carries the same signed request after the `#`, which a browser does not send to the web server; the page posts it to the issuer and removes it from the address bar. It works for five minutes and is read-only, and anyone holding it in that time sees the same numbers. The signing key itself is never typed into the page.
 
 The monthly allowance is `WARRANT_FREE_ACTIONS` (default 1000). To put one counterparty on different terms:
 

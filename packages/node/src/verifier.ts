@@ -111,6 +111,20 @@ export class Verifier {
   }
 
   /**
+   * A link that opens this counterparty's usage in a browser. It carries a signed, read-only request in the part of
+   * the address after #, which browsers never send to a server. The issuer accepts it for five minutes, and anyone
+   * who has the link in that time can read the same numbers, so treat it like a short-lived password.
+   */
+  async usageLink(): Promise<string> {
+    await this.register();
+    const page = (await this.issuer.discovery()).endpoints.usage_page;
+    if (!page) throw new Error("this issuer does not publish a usage page");
+    const at = Math.floor(Date.now() / 1000);
+    const pass = { id: this.counterparty, kid: this.opts.key.kid, at, sig: signJson({ usage: this.counterparty, at }, this.opts.key.secretKey) };
+    return `${page}#${b64url(new TextEncoder().encode(JSON.stringify(pass)))}`;
+  }
+
+  /**
    * Take a revocation the issuer pushed: { typ: "warrant/revocation", issuer, root, revoked: [ids], at, sig: { kid, value } }.
    * If it is signed by the issuer and recent, the cached status of that tree is dropped, so the very next check asks
    * the issuer and is refused. Returns false for anything not signed by the issuer; a forged push can therefore do

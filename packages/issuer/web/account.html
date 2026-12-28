@@ -175,8 +175,8 @@ a{color:var(--accent)}
       }).join("") + "</div>";
     }
 
-    h += '<div class="sec"><h2>Mandates <span class="count">' + roots.length + '</span><button class="btn ghost small" id="refresh" style="margin-left:auto">Refresh</button></h2>';
-    if (!roots.length) h += "<p>Nothing yet. A mandate appears here when you approve an agent's request.</p>";
+    h += '<div class="sec"><h2>Mandates <span class="count">' + roots.length + '</span><button class="btn small" id="newM" style="margin-left:auto">New mandate</button><button class="btn ghost small" id="refresh">Refresh</button></h2>';
+    if (!roots.length) h += "<p>Nothing yet. A mandate appears here when you approve an agent's request, or when you write one yourself with New mandate.</p>";
     h += roots.map((m) => {
       const st = state(m), subs = mandates.filter((x) => x.root_id === m.id && x.parent_id).length, pct = m.total_limit ? Math.min(100, Math.round((m.spent / m.total_limit) * 100)) : 0;
       return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " + esc(when(m.exp)) : st === "revoked" && m.revoked_at ? "revoked " + esc(when(m.revoked_at)) : st === "suspended" ? "suspended · runs until " + esc(when(m.exp)) : "expired " + esc(when(m.exp))) + (subs ? " · " + subs + " sub-agent" + (subs === 1 ? "" : "s") : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
@@ -189,6 +189,7 @@ a{color:var(--accent)}
     $("stage").innerHTML = h;
 
     $("refresh").onclick = load;
+    $("newM").onclick = () => newMandate();
     $("newPk").onclick = async () => {
       try { await createPasskey(); await load(); }
       catch (e) { $("pkErr").textContent = e.name === "NotAllowedError" ? "The passkey prompt was cancelled or timed out." : e.name === "InvalidStateError" ? "This device already holds a passkey for you." : e.message; }
@@ -205,6 +206,59 @@ a{color:var(--accent)}
     });
   }
 
+  // Write a mandate yourself. This only fills in a request; you read it back and sign it with your passkey on the
+  // consent page, exactly as if the agent had asked. The agent then collects it with the mandate's id.
+  function newMandate(err, keep) {
+    const v = keep || { agent: "", purpose: "", may: "", where: "", ccy: "USD", total: "", per: "", over: "", days: "7", hand: false };
+    open.clear(); me = null; // stops the background refresh from replacing the form; load() sets it again
+    $("title").textContent = "Write a mandate for an agent.";
+    const f = (id, label, hint, html) => '<div class="clause"><div class="k"><label for="' + id + '">' + label + "</label>" + (hint ? "<small>" + hint + "</small>" : "") + "</div><div>" + html + "</div></div>";
+    const inp = (id, val, ph, extra) => '<input type="text" id="' + id + '" value="' + esc(val) + '" placeholder="' + esc(ph || "") + '" autocomplete="off" spellcheck="false" style="width:100%;height:36px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface)' + (extra || "") + '">';
+    const area = (id, val, ph) => '<textarea id="' + id + '" rows="3" placeholder="' + esc(ph) + '" spellcheck="false" style="width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);font:12.5px/1.5 var(--mono);color:inherit;resize:vertical">' + esc(val) + "</textarea>";
+    $("stage").innerHTML = '<div class="sec"><p>Nothing is signed on this page. You will read the terms back and approve them with your passkey on the next one.</p><div class="clauses">' +
+      f("nmAgent", "Agent", "The web address the agent is registered under", inp("nmAgent", v.agent, "agents.example.com") + '<div class="m" id="nmAgentInfo" style="margin-top:6px;font-size:12.5px;color:var(--muted)"></div>') +
+      f("nmPurpose", "Purpose", "Shown to you later; optional", inp("nmPurpose", v.purpose, "Book my Singapore trip")) +
+      f("nmMay", "May do", "One action per line, as the agent names them", area("nmMay", v.may, "travel:search\ntravel:book_flight")) +
+      f("nmWhere", "Where", "One service per line; * matches a family", area("nmWhere", v.where, "iata:*\napi:booking.com")) +
+      f("nmTotal", "Spend", "Leave the amounts empty for no spending", '<div class="limits">' + [["nmCcy", "Currency", v.ccy, "USD"], ["nmTotal", "Total", v.total, "1500"], ["nmPer", "Per transaction", v.per, "600"], ["nmOver", "Ask me first above (optional)", v.over, "500"]].map(([id, label, val, ph]) => '<div class="limit"><label for="' + id + '">' + label + '</label><input type="text" id="' + id + '" value="' + esc(val) + '" placeholder="' + ph + '" autocomplete="off" inputmode="' + (id === "nmCcy" ? "text" : "decimal") + '"></div>').join("") + "</div>") +
+      f("nmDays", "Valid for", "Days, up to 90", inp("nmDays", v.days, "7", ";width:70px;min-width:0")) +
+      f("nmHand", "Hand on", "", '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="nmHand"' + (v.hand ? " checked" : "") + "> The agent may pass part of this to another agent</label>") +
+      "</div>" + (err ? '<div class="err" role="alert">' + esc(err) + "</div>" : "") +
+      '<div class="actions"><button class="btn" id="nmCancel">Cancel</button><button class="btn primary" id="nmGo">Review and sign</button></div></div>';
+    const didOf = (t) => { t = t.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); return !t ? "" : t.startsWith("did:") ? t : "did:web:" + t; };
+    const lines = (t) => [...new Set(t.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean))];
+    const money = (t, name) => { t = t.trim().replace(/,/g, ""); if (!t) return undefined; if (!/^\d+(\.\d{1,2})?$/.test(t)) throw new Error(name + " must be an amount like 1500 or 1500.50."); return Math.round(Number(t) * 100); };
+    const read = () => ({ agent: $("nmAgent").value, purpose: $("nmPurpose").value, may: $("nmMay").value, where: $("nmWhere").value, ccy: $("nmCcy").value, total: $("nmTotal").value, per: $("nmPer").value, over: $("nmOver").value, days: $("nmDays").value, hand: $("nmHand").checked });
+    const check = async () => {
+      const did = didOf($("nmAgent").value), box = $("nmAgentInfo");
+      if (!did) { box.textContent = ""; return; }
+      try { const a = await api("GET", "/agents/" + encodeURIComponent(did), undefined, false); if (didOf($("nmAgent").value) !== did) return; box.innerHTML = esc(a.operator || did) + " " + (a.verified ? '<span class="pill good" style="margin:0">Domain verified</span>' : '<span class="pill bad" style="margin:0">Unverified agent</span>'); }
+      catch (e) { if (didOf($("nmAgent").value) === did) box.textContent = e.status === 404 ? "No agent is registered at that address." : e.message; }
+    };
+    $("nmAgent").onchange = check; if (v.agent) check();
+    $("nmCancel").onclick = () => load();
+    $("nmGo").onclick = async () => {
+      const x = read();
+      try {
+        const did = didOf(x.agent), may = lines(x.may), where = lines(x.where), days = Number(x.days);
+        if (!did) throw new Error("Enter the agent's address.");
+        if (!may.length) throw new Error("List at least one thing the agent may do.");
+        if (!where.length) throw new Error("List at least one service the agent may deal with.");
+        if ([...may, ...where].some((n) => /\s/.test(n))) throw new Error("Action and service names cannot contain spaces.");
+        if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error("Valid for must be 1 to 90 days.");
+        const total = money(x.total, "Total"), per = money(x.per, "Per transaction"), over = money(x.over, "Ask me above"), ccy = x.ccy.trim().toUpperCase();
+        if ((total === undefined) !== (per === undefined)) throw new Error("Fill in both the total and the per-transaction amount, or leave both empty.");
+        if (total !== undefined && per > total) throw new Error("The per-transaction amount cannot be more than the total.");
+        if (total === undefined && over !== undefined) throw new Error("Ask me above needs a total and a per-transaction amount.");
+        if (total !== undefined && !/^[A-Z]{3}$/.test(ccy)) throw new Error("Currency must be a three-letter code such as USD.");
+        const limits = total === undefined ? {} : { ccy, total, per_txn: per, ...(over !== undefined ? { confirm_over: over } : {}) };
+        $("nmGo").disabled = true;
+        const r = await api("POST", "/requests/own", { agent: { did }, draft: { purpose: x.purpose.trim(), scope: { may, counterparties: where }, limits, delegation: { max_depth: x.hand ? 1 : 0, attenuate: true }, exp: Math.floor(Date.now() / 1000) + days * 86400 } });
+        location.assign("/consent/" + encodeURIComponent(r.request_id));
+      } catch (e) { newMandate(e.code === "agent_unknown" ? "No agent is registered at that address. Ask the agent's operator for the address it registered with Warrant." : e.message, x); }
+    };
+  }
+
   async function detail(id, agents) {
     const box = $("d_" + id);
     try {
@@ -218,7 +272,7 @@ a{color:var(--accent)}
         "<dt>Valid</dt><dd>" + esc(when(M.nbf * 1000)) + " to " + esc(when(M.exp * 1000)) + "</dd>" +
         (m.children.length ? "<dt>Handed on to</dt><dd>" + m.children.map((c) => '<div class="row" style="margin-bottom:4px"><span class="mono">' + esc(c.agent_did) + "</span> " + pill(c.status).replace('class="pill', 'style="margin:0" class="pill') + (c.status === "active" && st === "active" ? '<button class="btn small" data-revoke-sub="' + esc(c.id) + '" data-agent="' + esc(c.agent_did.replace(/^did:web:/, "")) + '">Revoke this one</button>' : "") + "</div>").join("") + "</dd>" : "") +
         (m.revoked_at ? "<dt>Revoked</dt><dd>" + esc(when(m.revoked_at)) + " by " + esc(m.revoked_by) + (m.revoke_reason ? " · " + esc(m.revoke_reason) : "") + "</dd>" : "") +
-        '<dt>Mandate</dt><dd class="mono">' + esc(M.id) + "</dd></dl>";
+        '<dt>Mandate</dt><dd class="mono">' + esc(M.id) + '</dd><dt></dt><dd style="color:var(--muted);font-size:12.5px">If you wrote this mandate yourself, this is the code the agent collects it with.</dd></dl>';
       const rows = led.records.map((r) => {
         const rec = r.record || {}, reply = rec.kind === "confirm_reply";
         const what = reply ? "you confirmed" : act(rec.action && rec.action.type) + (rec.kind === "refused" ? " (repeat attempt)" : "");

@@ -15,3 +15,6 @@
 
 /auth*
   Cache-Control: no-store
+
+/usage*
+  Cache-Control: no-store

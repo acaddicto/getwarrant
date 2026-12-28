@@ -12,6 +12,7 @@
 //   POST /verify                           hosted verifier: { chain: [tokens], action, counterparty, confirm?, auth? } → verdict,
 //                                          ledger ref. auth = { kid, at, sig over {verify: action.hash, counterparty, at} }
 //   POST /requests                         agent asks for a mandate         { agent, draft, sig }
+//   POST /requests/own                     a person starts a mandate for an agent themselves  { agent: { did }, draft } (principal auth)
 //   GET  /requests/:id                     consent UI loads the request
 //   POST /requests/:id/prepare             principal fixes final terms → payload to sign      (principal auth)
 //   POST /requests/:id/approve             principal submits signature → mandate issued       (principal auth)
@@ -31,6 +32,7 @@
 //   GET  /health                           200 when the issuer can reach its database, 503 otherwise
 //   POST /mandates                         agent registers a sub-mandate it issued            { token }
 //   GET  /mandates                         principal's mandates                                (principal auth)
+//   GET  /mandates/:id/token               the agent a mandate names collects its token       (Warrant-Agent signature over {poll: id, at})
 //   GET  /mandates/:id                     one mandate with status and ledger summary          (principal auth)
 //   GET  /mandates/:id/ledger                                                                   (principal auth)
 //   GET  /mandates/:id/export              signed dispute export                               (principal auth)
@@ -122,6 +124,8 @@ const FREE_ACTIONS = Math.max(0, Number(env("WARRANT_FREE_ACTIONS", false)) || 1
 const STATUS_TTL_S = Math.min(300, Math.max(5, Number(env("WARRANT_STATUS_TTL", false)) || 30));
 const SESSION_S = 3600;
 const CONSENT_BASE = env("WARRANT_CONSENT_BASE", false) || `${PUBLIC_BASE}/consent`;
+// The page where a counterparty reads its usage in a browser. It lives beside the consent page, so there is none while that is unset.
+const USAGE_PAGE = new URL(CONSENT_BASE).host !== SUPA_HOST ? new URL("/usage", CONSENT_BASE).href : "";
 // WebAuthn relying party: the host the consent page is served from.
 const RP_ID = env("WARRANT_RP_ID", false) || new URL(CONSENT_BASE).hostname;
 const WEBAUTHN_ORIGIN = env("WARRANT_WEBAUTHN_ORIGIN", false) || new URL(CONSENT_BASE).origin;
@@ -544,7 +548,7 @@ async function route(req: Request, path: string): Promise<Response> {
       keys: [{ kid: ISSUER_KEY.kid, alg: "EdDSA", public_key: b64url(ISSUER_KEY.publicKey), status: "current" }, ...RETIRED_KEYS.map((k) => ({ kid: k.kid, alg: "EdDSA", public_key: b64url(k.publicKey), status: "retired" }))],
       status_ttl: STATUS_TTL_S,
       sign_in: await signInOptions(),
-      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, revocation_hook: `${PUBLIC_BASE}/counterparties/hook`, usage: `${PUBLIC_BASE}/counterparties/usage`, confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
+      endpoints: { requests: `${PUBLIC_BASE}/requests`, mandates: `${PUBLIC_BASE}/mandates`, verify: `${PUBLIC_BASE}/verify`, agents: `${PUBLIC_BASE}/agents/{did}`, status: `${PUBLIC_BASE}/r/{id}`, ledger: `${PUBLIC_BASE}/l/{id}`, revocations: `${PUBLIC_BASE}/revocations`, revocation_hook: `${PUBLIC_BASE}/counterparties/hook`, usage: `${PUBLIC_BASE}/counterparties/usage`, ...(USAGE_PAGE ? { usage_page: USAGE_PAGE } : {}), confirm: `${PUBLIC_BASE}/confirm/{ref}`, counterparties: `${PUBLIC_BASE}/counterparties/{id}`, consent: `${CONSENT_BASE}/{request_id}` },
       principal_auth: "Authorization: Warrant-Principal <session token | root assertion token>",
       // origins: every page origin a principal's passkey signature may come from. dev_localhost: localhost is accepted too.
       webauthn: { rp_id: RP_ID, origin: WEBAUTHN_ORIGIN, allowed_origins: ALLOWED_ORIGINS, origins: [...new Set([WEBAUTHN_ORIGIN, ...ALLOWED_ORIGINS])], dev_localhost: await devMode(), alg: "ES256", note: "the consent page cannot be served from *.supabase.co (the relay forces text/plain); host it on an allowed origin" },
@@ -803,9 +807,53 @@ async function route(req: Request, path: string): Promise<Response> {
     if (error) throw new HttpError(500, "db", error.message);
     return json(201, { request_id: id, consent_url: `${CONSENT_BASE}/${id}`, expires_in: 900 });
   }
+  // A person starts a mandate themselves instead of waiting to be asked. Nothing is issued here: this files the same
+  // kind of request an agent would, which the person then reads back and signs on the consent page. The agent has
+  // signed nothing, so the request is tied to the person who wrote it and only they can approve it. The agent collects
+  // the finished mandate with GET /mandates/:id/token.
+  if (method === "POST" && path === "/requests/own") {
+    const p = await requirePrincipal(req);
+    await rateLimit(req, "requests", 30);
+    const b = await body<{ agent?: { did?: string }; draft?: any }>(req);
+    const did = String(b.agent?.did ?? "");
+    if (!/^did:web:[a-z0-9.-]{1,253}$/i.test(did)) throw new HttpError(400, "malformed", "agent.did must be did:web:<host>");
+    // agentKeysFor leaves out unverified keys outside development mode, so a person can only name an agent that proved its domain.
+    const keys = await agentKeysFor(did);
+    if (!keys.length) throw new HttpError(404, "agent_unknown", `no agent is registered as ${did}`);
+    const d = b.draft ?? {};
+    const names = (v: unknown, max: number) => Array.isArray(v) && v.length > 0 && v.length <= max && v.every((x) => typeof x === "string" && /^[\x21-\x7e]{1,120}$/.test(x));
+    if (!names(d.scope?.may, 40) || !names(d.scope?.counterparties, 40)) throw new HttpError(400, "malformed", "draft.scope.may and draft.scope.counterparties: 1 to 40 names each, no spaces");
+    if (d.scope.may_not !== undefined && !(Array.isArray(d.scope.may_not) && d.scope.may_not.length === 0) && !names(d.scope.may_not, 40)) throw new HttpError(400, "malformed", "draft.scope.may_not");
+    const L = d.limits ?? {};
+    for (const k of ["total", "per_txn", "confirm_over"] as const) if (L[k] !== undefined && (!Number.isInteger(L[k]) || L[k] < 0)) throw new HttpError(400, "malformed", `draft.limits.${k} must be a whole number of minor units`);
+    if ((L.total !== undefined || L.per_txn !== undefined) && !/^[A-Z]{3}$/.test(String(L.ccy ?? ""))) throw new HttpError(400, "malformed", "draft.limits.ccy must be a three-letter currency code when spend limits are set");
+    if ((L.total === undefined) !== (L.per_txn === undefined)) throw new HttpError(400, "malformed", "set both draft.limits.total and per_txn, or neither");
+    if (L.total !== undefined && L.per_txn > L.total) throw new HttpError(400, "malformed", "draft.limits.per_txn cannot exceed total");
+    const max_depth = d.delegation?.max_depth ?? 0;
+    if (!Number.isInteger(max_depth) || max_depth < 0 || max_depth > MAX_DEPTH) throw new HttpError(400, "malformed", "draft.delegation.max_depth");
+    const t = nowS();
+    if (d.exp !== undefined && (!Number.isInteger(d.exp) || d.exp <= t || d.exp > t + 90 * 86400)) throw new HttpError(400, "malformed", "draft.exp must be within 90 days from now");
+    const purpose = typeof d.purpose === "string" ? d.purpose.trim().slice(0, 200) : "";
+    const draft = {
+      ...(purpose ? { purpose } : {}),
+      scope: { may: d.scope.may, ...(d.scope.may_not?.length ? { may_not: d.scope.may_not } : {}), counterparties: d.scope.counterparties },
+      limits: { ...(L.ccy ? { ccy: L.ccy } : {}), ...(L.total !== undefined ? { total: L.total, per_txn: L.per_txn } : {}), ...(L.confirm_over !== undefined ? { confirm_over: L.confirm_over } : {}) },
+      delegation: { max_depth, attenuate: true },
+      ...(d.exp !== undefined ? { exp: d.exp } : {}),
+      agent: { did, verified: keys.every((k) => !!k.verified_at), verified_host: keys[0].verified_host ?? null, operator: keys[0].operator ?? null },
+      started_by: { root: p.root, sub: p.sub },
+    };
+    const id = "req_" + ulid();
+    const { error } = await db.from("requests").insert({ id, agent_did: did, draft });
+    if (error) throw new HttpError(500, "db", error.message);
+    return json(201, { request_id: id, consent_url: `${CONSENT_BASE}/${id}`, expires_in: 900 });
+  }
   if (method === "GET" && seg[0] === "requests" && seg.length === 2) {
     const { data } = await db.from("requests").select("id, agent_did, draft, state, created_at, expires_at").eq("id", seg[1]).maybeSingle();
     if (!data) throw new HttpError(404, "not_found");
+    // Who wrote a person-started request is not public; the page only needs to know that the agent did not ask.
+    const own = !!data.draft?.started_by;
+    if (own) { const { started_by: _s, ...rest } = data.draft; data.draft = rest; (data as any).started_by_principal = true; }
     // Verification is that of the key which signed this request, recorded when it was filed.
     const a = data.draft?.agent ?? {};
     const { count } = await db.from("mandates").select("id", { count: "exact", head: true }).eq("agent_did", data.agent_did);
@@ -817,6 +865,7 @@ async function route(req: Request, path: string): Promise<Response> {
     if (!r) throw new HttpError(404, "not_found");
     if (r.state !== "pending" && r.state !== "prepared") throw new HttpError(409, "request_closed", r.state);
     if (new Date(r.expires_at).getTime() < Date.now()) throw new HttpError(410, "request_expired");
+    if (r.draft?.started_by && (r.draft.started_by.root !== p.root || r.draft.started_by.sub !== p.sub)) throw new HttpError(403, "wrong_principal", "only the person who wrote this request can approve it");
     const b = await body<{ key: string; limits?: Partial<Mandate["limits"]>; exp?: number; max_depth?: number; may?: string[] }>(req);
     const keyInfo = publicKeyFromKid(b.key);
     if (!keyInfo) throw new HttpError(400, "malformed", "key must be key:<ed25519 public key> or p256:<compressed P-256 point>");
@@ -917,6 +966,22 @@ async function route(req: Request, path: string): Promise<Response> {
     if (r.state !== "approved") return json(200, { state: r.state });
     const m = await loadMandate(r.mandate_id);
     return json(200, { state: "approved", mandate_id: m.id, token: m.token });
+  }
+  // The agent a mandate names collects its token by mandate id. This is how a mandate the person started reaches the
+  // agent: the person passes on the id, which is not a secret, and only a key of the named agent gets the token.
+  if (method === "GET" && seg[0] === "mandates" && seg.length === 3 && seg[2] === "token") {
+    await rateLimit(req, "poll", 240);
+    const h = /^(.+):(\d{9,11}):([A-Za-z0-9_-]+)$/.exec(req.headers.get("warrant-agent") ?? "");
+    if (!h) throw new HttpError(401, "agent_required", "send Warrant-Agent: <kid>:<unix seconds>:<signature over {poll, at}>");
+    const pollKey = await agentKey(h[1]);
+    if (!pollKey) throw new HttpError(401, "agent_unknown", "register the agent key at POST /agents first");
+    if (Math.abs(nowS() - Number(h[2])) > 300) throw new HttpError(401, "stale", "the poll signature is more than five minutes old");
+    if (!verifyJson(h[3], { poll: seg[1], at: Number(h[2]) }, unb64url(pollKey.public_key))) throw new HttpError(401, "bad_signature", "sig must cover {poll, at}");
+    const { data: m } = await db.from("mandates").select("id, agent_did, status, token").eq("id", seg[1]).maybeSingle();
+    // The same answer whether the mandate is missing or names someone else, so ids cannot be probed.
+    if (!m || m.agent_did !== pollKey.did) throw new HttpError(404, "not_found", "no mandate with that id names this agent");
+    if (m.status === "revoked") throw new HttpError(409, "revoked", "this mandate was revoked");
+    return json(200, { state: "approved", mandate_id: m.id, token: m.token }, { "cache-control": "no-store" });
   }
 
   // --- sub-mandates ---

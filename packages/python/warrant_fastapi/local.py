@@ -1074,6 +1074,19 @@ class LocalWarrantVerifier(_VerifierBase):
             raise IssuerError("usage", r.status_code, b.get("error", ""), b.get("message", ""))
         return b
 
+    async def usage_link(self) -> str:
+        """A link that opens this service's usage in a browser. It carries a signed, read-only request after the #,
+        which browsers never send to a server. The issuer accepts it for five minutes, and anyone who has the link in
+        that time can read the same numbers, so treat it like a short-lived password."""
+        await self.register()
+        page = (await self.discovery()).get("endpoints", {}).get("usage_page")
+        if not page:
+            raise IssuerError("this issuer does not publish a usage page")
+        at = int(time.time())
+        sig = sign_json({"usage": self.counterparty, "at": at}, self._pair.secret_key)
+        body = json.dumps({"id": self.counterparty, "kid": self._key_id, "at": at, "sig": sig}, separators=(",", ":"))
+        return f"{page}#{b64url(body.encode())}"
+
     async def accept_revocation(self, body: Any) -> bool:
         """Take a revocation the issuer pushed: {typ: "warrant/revocation", issuer, root, revoked, at, sig: {kid, value}}.
         If the issuer signed it and it is recent, the cached status of that tree is dropped, so the next check asks the

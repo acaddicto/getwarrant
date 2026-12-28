@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Warrant · Usage</title>
+<meta name="robots" content="noindex">
+<meta name="warrant-issuer" content="https://vvnvwrefyrrapjhmpajr.supabase.co/functions/v1/warrant">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#F5F6F9;--surface:#fff;--sunk:#EDEFF4;--line:#D9DDE6;--line-strong:#B9BFCC;--fg:#151A23;--muted:#5B6474;--faint:#8A92A3;--accent:#1F3FBF;--accent-fg:#fff;--accent-soft:#E6EAFB;--good:#1C7A4C;--good-soft:#E2F3EA;--warn:#A8601A;--warn-soft:#FBEFDF;--bad:#B52F2C;--bad-soft:#FBE6E5;--sans:"IBM Plex Sans",system-ui,sans-serif;--serif:"IBM Plex Serif",Georgia,serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1218;--surface:#171B23;--sunk:#1E232D;--line:#2A3040;--line-strong:#3C4457;--fg:#E8EBF2;--muted:#A4ACBD;--faint:#6F788A;--accent:#8EA3FF;--accent-fg:#0B1030;--accent-soft:#1F2744;--good:#5BC98A;--good-soft:#13301F;--warn:#E6A35A;--warn-soft:#352614;--bad:#F07C78;--bad-soft:#3A1816;color-scheme:dark}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{height:100%;display:grid;grid-template-rows:auto 1fr}
+header{height:52px;display:flex;align-items:center;gap:10px;padding:0 max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--surface);font-weight:600;font-size:15px}
+.mark{width:22px;height:22px;border-radius:5px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-family:var(--serif);font-style:italic}
+header .who{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px}
+main{min-height:0;overflow:auto;padding:28px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+.letter{max-width:680px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(20,26,35,.06),0 8px 24px rgba(20,26,35,.06);overflow:hidden}
+.head{padding:26px 28px 22px;border-bottom:1px solid var(--line);display:grid;gap:14px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{margin:0;font-family:var(--serif);font-weight:500;font-size:26px;line-height:1.25;text-wrap:balance}h1 em{font-style:italic;color:var(--accent)}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:620px){.parties{grid-template-columns:1fr}.head,.body,.foot{padding-left:18px;padding-right:18px}}
+.party{display:grid;grid-template-columns:40px 1fr;gap:12px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.logo{width:40px;height:40px;border-radius:8px;display:grid;place-items:center;font-weight:600;background:var(--sunk);border:1px solid var(--line)}.logo.agent{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.name{font-weight:600}.sub{color:var(--muted);font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:500;margin-top:8px;margin-right:6px}.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.good{background:var(--good-soft);color:var(--good)}.pill.accent{background:var(--accent-soft);color:var(--accent)}.pill.neutral{background:var(--sunk);color:var(--muted)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.body{padding:8px 28px 10px}
+.summary{display:grid;gap:10px;padding:16px 0 12px}.srow{display:grid;grid-template-columns:20px 1fr;gap:12px;align-items:start;font-size:14.5px}
+.tick{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:2px}.tick.yes{background:var(--good-soft);color:var(--good)}.tick.no{background:var(--bad-soft);color:var(--bad)}
+.clauses{border-top:1px solid var(--line)}.clause{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}.clause:last-child{border-bottom:0}@media(max-width:620px){.clause{grid-template-columns:1fr;gap:8px}}
+.k{font-weight:600}.k small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.caps{display:grid;gap:6px}.cap{display:flex;gap:10px;align-items:flex-start}
+.limits{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:620px){.limits{grid-template-columns:1fr}}
+.limit{display:grid;gap:5px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.limit label{font-size:12px;color:var(--muted)}
+.limit input,.limit select{width:100%;max-width:160px;height:32px;padding:0 8px;border:1px solid var(--line-strong);border-radius:5px;background:var(--surface);font-family:var(--mono)}
+.req{font-size:11.5px;color:var(--faint)}.req.changed{color:var(--warn)}
+.chip{display:inline-flex;height:26px;padding:0 10px;border-radius:13px;border:1px solid var(--line);background:var(--bg);align-items:center;font-size:12.5px;margin:0 6px 6px 0}
+.foot{padding:18px 28px 22px;border-top:1px solid var(--line);background:var(--bg);display:grid;gap:14px}
+.stamp{display:flex;gap:8px;font-size:12.5px;color:var(--muted);align-items:center}.seal{flex:none;width:28px;height:28px;border-radius:50%;border:1.5px dashed var(--line-strong);display:grid;place-items:center;font-family:var(--serif);font-style:italic;color:var(--faint)}
+.actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:6px;border:1px solid var(--line-strong);background:var(--surface);font-weight:500;white-space:nowrap}.btn:hover{background:var(--sunk)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.btn.ghost{border-color:transparent;background:none;color:var(--accent)}.btn.small{height:30px;padding:0 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
+.step{padding:18px 28px;display:grid;gap:12px}.step h2{margin:0;font-size:16px}.step p{margin:0;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row input[type=text]{height:38px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);min-width:220px}
+.mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.err{color:var(--bad);font-size:13px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:8px 16px;font-size:13.5px}.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;max-height:220px;overflow:auto;color:var(--muted)}
+.hidden{display:none!important}
+
+.letter{max-width:820px}
+.sec{padding:20px 28px;border-bottom:1px solid var(--line);display:grid;gap:12px}.sec:last-child{border-bottom:0}@media(max-width:620px){.sec{padding-left:18px;padding-right:18px}}
+.sec h2{margin:0;font-size:15px;display:flex;align-items:center;gap:10px}.sec h2 .count{font-weight:400;color:var(--muted);font-size:13px}.sec p{margin:0;color:var(--muted)}
+.item{border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.item>summary,.item>.line{list-style:none;display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:center;padding:12px 14px}.item>summary{cursor:pointer}.item>summary::-webkit-details-marker{display:none}
+.item .t{font-weight:600;overflow-wrap:anywhere}.item .m{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}.item .pill{margin:0}
+.detail{border-top:1px solid var(--line);padding:14px;display:grid;gap:14px;background:var(--surface)}
+.bar{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}td.num,th.num{text-align:right;font-family:var(--mono)}tr:last-child td{border-bottom:0}
+.btn.danger{color:var(--bad);border-color:var(--bad)}.btn.danger:hover{background:var(--bad-soft)}
+.waiting{border-color:var(--warn);background:var(--warn-soft)}
+a{color:var(--accent)}
+</style>
+<style>
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(max-width:620px){.stats{grid-template-columns:1fr}}
+.stat{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:grid;gap:2px}.stat b{font-family:var(--mono);font-size:22px;font-weight:500}.stat span{color:var(--muted);font-size:12.5px}
+.bar.over i{background:var(--warn)}
+textarea{font:12.5px/1.5 var(--mono);color:inherit;width:100%;min-height:84px;padding:10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);resize:vertical}
+code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><span class="mark">w</span>Warrant <span class="who" id="who"></span></header>
+  <main>
+    <div class="letter">
+      <div class="head"><div class="eyebrow">Counterparty usage</div><h1 id="title">Usage</h1></div>
+      <div id="stage"></div>
+    </div>
+  </main>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const n = (v) => new Intl.NumberFormat().format(Number(v) || 0);
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  // The issuer is pinned in the page; ?issuer= is honoured on localhost only.
+  const Q = new URLSearchParams(location.search);
+  const PINNED = document.querySelector('meta[name="warrant-issuer"]').content;
+  const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const BASE = ((LOCAL ? Q.get("issuer") : "") || PINNED).replace(/\/$/, "");
+  const monthName = (m) => new Date(m + "-01T00:00:00Z").toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+
+  // A pass is the signed request a service's own code makes: { id, kid, at, sig }. It arrives after the # of a link
+  // (verifier.usageLink()), or pasted. It is read-only and the issuer accepts it for five minutes.
+  const parsePass = (text) => {
+    let t = String(text || "").trim();
+    if (!t) return null;
+    if (!t.startsWith("{") && t.includes("#")) t = t.slice(t.indexOf("#") + 1); // a key id inside a pasted JSON pass may contain #
+    let p;
+    try { p = JSON.parse(t.startsWith("{") ? t : new TextDecoder().decode(unb64u(t))); } catch { throw new Error("That is not a usage link. Make a new one with verifier.usageLink()."); }
+    if (!p || typeof p.id !== "string" || typeof p.kid !== "string" || !Number.isInteger(p.at) || typeof p.sig !== "string") throw new Error("That link is missing parts. Make a new one with verifier.usageLink().");
+    return { id: p.id, kid: p.kid, at: p.at, sig: p.sig };
+  };
+
+  const ask = (err) => {
+    $("title").textContent = "See what the issuer has counted for your service";
+    $("who").textContent = "";
+    $("stage").innerHTML =
+      '<div class="sec"><h2>Open it from your own code</h2><p>Only the holder of your service\u2019s signing key can read its usage, and that key never belongs in a web page. Your code makes a link that is good for five minutes:</p>' +
+      '<pre>// Node\nconsole.log(await verifier.usageLink());\n\n# Python\nprint(await verifier.usage_link())</pre>' +
+      "<p>Open the link, or paste it here.</p>" +
+      '<textarea id="pass" spellcheck="false" autocomplete="off" placeholder="https://getwarrant.dev/usage#\u2026"></textarea>' +
+      (err ? '<div class="err">' + esc(err) + "</div>" : "") +
+      '<div class="actions"><button class="btn primary" id="go">Show usage</button></div></div>' +
+      '<div class="sec"><h2>What is counted</h2><p>One verified action is one decision the issuer records for your service: allow, confirm or deny. Replayed attempts and dry runs are not counted. Nothing is charged during the preview. <a href="/#pricing">Pricing</a></p></div>';
+    $("go").onclick = () => { try { const p = parsePass($("pass").value); if (!p) return ask("Paste a usage link first."); load(p); } catch (e) { ask(e.message); } };
+  };
+
+  const show = (u) => {
+    const inc = Number(u.included_per_month) || 0, now = new Date().toISOString().slice(0, 7);
+    const cur = (u.months || []).find((m) => m.month === now) || { month: now, verified_actions: 0, allowed: 0, confirmed: 0, denied: 0, hosted: 0, dry_runs: 0, over_allowance: 0 };
+    const pct = inc ? Math.min(100, Math.round((cur.verified_actions / inc) * 100)) : cur.verified_actions ? 100 : 0;
+    const over = cur.over_allowance > 0;
+    $("title").innerHTML = "Usage for <em>" + esc(u.id) + "</em>";
+    $("who").textContent = u.plan + " plan";
+    const rows = (u.months || []).map((m) => "<tr><td>" + esc(monthName(m.month)) + '</td><td class="num">' + n(m.verified_actions) + '</td><td class="num">' + n(m.allowed) + '</td><td class="num">' + n(m.confirmed) + '</td><td class="num">' + n(m.denied) + '</td><td class="num">' + n(m.hosted) + '</td><td class="num">' + n(m.dry_runs) + '</td><td class="num">' + n(m.over_allowance) + "</td></tr>").join("");
+    $("stage").innerHTML =
+      '<div class="sec"><h2>' + esc(monthName(now)) + ' <span class="count">so far</span></h2>' +
+      '<div class="stats"><div class="stat"><b>' + n(cur.verified_actions) + "</b><span>verified actions</span></div>" +
+      '<div class="stat"><b>' + n(inc) + "</b><span>included each month</span></div>" +
+      '<div class="stat"><b>' + n(cur.over_allowance) + "</b><span>over the allowance</span></div></div>" +
+      '<div class="bar' + (over ? " over" : "") + '" role="img" aria-label="' + pct + ' percent of the monthly allowance used"><i style="width:' + pct + '%"></i></div>' +
+      "<p>" + (u.billing === "none" ? "Nothing is charged for this. Warrant is in preview and has no billing; going over the allowance changes nothing." : "Billing: " + esc(u.billing) + ".") + "</p></div>" +
+      '<div class="sec"><h2>By month</h2>' + (rows ? '<div class="tbl"><table><thead><tr><th>Month</th><th class="num">Verified actions</th><th class="num">Allowed</th><th class="num">Confirm asked</th><th class="num">Denied</th><th class="num">Of which hosted</th><th class="num">Dry runs</th><th class="num">Over allowance</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : "<p>Nothing has been counted for this service yet.</p>") +
+      '<p style="font-size:12.5px">Hosted means the issuer ran the checks for you. Dry runs are shown but never counted as verified actions. Months are in UTC.</p></div>' +
+      '<div class="sec"><div class="actions"><button class="btn" id="again">Use another link</button></div></div>';
+    $("again").onclick = () => ask();
+  };
+
+  const load = async (pass) => {
+    $("title").textContent = "Loading\u2026";
+    $("stage").innerHTML = "";
+    try {
+      const r = await fetch(BASE + "/counterparties/usage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...pass, months: 12 }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const why = j.error === "stale" ? "This link is more than five minutes old. Make a new one with verifier.usageLink()."
+          : j.error === "bad_signature" ? "The signature on this link does not match the service it names."
+          : j.error === "counterparty_unknown" ? "The issuer does not know that service or key. Register the key first."
+          : r.status === 429 ? "Too many requests. Wait a minute and try again."
+          : (j.message || j.error || "The issuer answered " + r.status) + ".";
+        return ask(why);
+      }
+      show(j);
+    } catch { ask("The issuer could not be reached. Check your connection and try again."); }
+  };
+
+  // Take the pass out of the address bar so it is not left in history or copied along with the page address.
+  let first = null, firstErr = "";
+  try { first = location.hash.length > 1 ? parsePass(location.hash) : null; } catch (e) { firstErr = e.message; }
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  first ? load(first) : ask(firstErr);
+})();
+</script>
+</body>
+</html>

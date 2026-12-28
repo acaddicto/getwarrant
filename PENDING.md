@@ -54,12 +54,18 @@ Ordered by how much damage each could do.
 
 ## Not started: go to market
 
+- **Writing your own mandate is new (29 Dec) and has gaps.**
+  - Not signed with a real passkey yet. The script approves with a test key; in a browser the form was followed only as far as the consent page, so the terms and the "give the agent this code" screens for a person-started mandate have not been seen on screen.
+  - The person types action and service names as the agent spells them (`travel:book_flight`, `iata:*`). There is no list to pick from and nothing checks that the agent or any service understands a name.
+  - The agent is not told. The person has to pass on the mandate id, and the agent's software has to call `collectMandate`. Nothing notifies the agent, and the Python package has no agent side at all.
+  - `confirm_on` and `may_not` cannot be set in the form.
 - **Who pays is decided (22 Dec): counterparties, by verified action.** The libraries and spec stay free. Metering is live; what is missing before a first invoice:
   - A price per verified action. The landing page says one will be published before any charge; the 1,000-a-month allowance on it is a placeholder Ashan has not confirmed.
   - Billing. Nothing sends an invoice or takes a card; this needs a Stripe account (Ashan's) and terms of service.
   - Enforcement. Going over the allowance changes nothing; the issuer only reports it.
   - A way to reach a counterparty: registration takes a key and a name, no email or contact.
-  - A usage page in the browser. Usage is read with a signed API call (`verifier.usage()`), not from a dashboard.
+  - A sign-in for counterparties. The usage page (`/usage`) is opened with a five-minute link made by the service's own code (`verifier.usageLink()`); there is no account, no team access and no way to open it without running code. Anyone who gets the link within five minutes can read the numbers.
+  - The usage page shows counts only: no price, no invoice, no list of the individual actions behind a count.
   - The count is only what reaches the issuer. A counterparty that verifies locally and posts no ledger record is not counted (it also gets no shared spending total, replay refusal or confirmations). The count is written after the record, not in the same transaction, so a database error at that moment loses one count; it is logged.
 - Pick the first audience. The suggestion on the table is people running MCP servers: "human-signed spending limits for tool calls" can be adopted by one developer alone.
 - Express a Warrant mandate in the formats that are gaining ground (Google's AP2, the OAuth-based agent authorization work), so Warrant can be a neutral verifier and not a competing format.
@@ -129,3 +135,5 @@ Ordered by how much damage each could do.
 - 15 Dec: Google connected as sign-in provider `google` (bridged root, level `low`). OAuth client `Warrant web` in Google Cloud project `Warrant`; redirect addresses `https://getwarrant.dev/auth` and `http://localhost:8788/auth`; no client secret is used.
 - 20 Dec: the dashboard's summary line says when a mandate was revoked (it used to read "expired" with the expiry date).
 - 22 Dec: usage metering per counterparty (verified actions by month, split by outcome and by hosted or local), `POST /counterparties/usage`, `usage()` in the Node and Python verifiers, per-counterparty plans, and a pricing section on the landing page. Checked on the live issuer: the end-to-end script counted its own actions and refused an impostor's and an unsigned read; the scripted trip showed hosted checks counted.
+- 29 Dec: a usage page for counterparties at `/usage`, opened by a signed five-minute link from `usageLink()` (Node) or `usage_link()` (Python); the issuer's discovery document says where the page is (`endpoints.usage_page`). Checked in a browser against the live issuer with links from both libraries: the demo hotel's counts shown, an old link and a malformed one refused with a plain message, the link removed from the address bar. Checked on a local copy of the page, not on getwarrant.dev.
+- 29 Dec: a person can write a mandate themselves. New mandate on `/account` files a request (`POST /requests/own`) that only its author can approve on the consent page; the agent collects the result by mandate id (`GET /mandates/:id/token`, `agent.collectMandate(id)` in Node). Checked on the live issuer by the end-to-end script: unregistered agent, missing sign-in, half a spend limit and another person's approval all refused; only the named agent could collect, and not after revocation. The form was checked in a browser on a local copy up to the consent page.

@@ -75,6 +75,17 @@ export class AgentClient {
     return null;
   }
 
+  /**
+   * Collect a mandate by its id (wrt_...). Use this when the person wrote the mandate themselves and passed the id on:
+   * the id is not a secret, and the issuer hands the token only to a key of the agent the mandate names.
+   */
+  async collectMandate(mandateId: string): Promise<{ mandate: Mandate; token: string }> {
+    const at = Math.floor(Date.now() / 1000);
+    const proof = `${this.key.kid}:${at}:${signJson({ poll: mandateId, at }, this.key.secretKey)}`;
+    const r = await this.call<{ token: string }>("GET", `/mandates/${encodeURIComponent(mandateId)}/token`, undefined, { "warrant-agent": proof });
+    return { mandate: decodeMandate(r.token), token: r.token };
+  }
+
   /** Issue a sub-mandate under `parent` and register it with the issuer so counterparties can ledger it. */
   async delegate(parent: Mandate, child: DelegateOptions["child"], parentSpent = 0): Promise<{ mandate: Mandate; token: string }> {
     const sub = delegate(parent, { agentKey: this.key, child, parentSpent });

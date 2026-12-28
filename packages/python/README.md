@@ -86,6 +86,8 @@ pip install -e ".[test]" && pytest
 
 `await verifier.usage()` returns what the issuer has counted for your service by month: verified actions (one per decision it recorded for you), split by outcome, and the monthly allowance. Nothing is billed while Warrant is in preview.
 
+`await verifier.usage_link()` returns a link that shows the same numbers in a browser. It is good for five minutes and read-only; treat it like a short-lived password.
+
 ### Hearing about revocations at once
 
 A local verifier caches the mandate's status for the issuer's `ttl` (30 seconds by default), so a revoked mandate can be honoured for that long. To close the gap, give the issuer a public https address on your own domain and route it to the verifier:
