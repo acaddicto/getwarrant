@@ -143,7 +143,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
   function renderHead() {
     // An unverified agent chose its own name and identifier; show neither as if it were established.
     const d = req.draft, agentName = req.agent.verified ? (req.agent.operator || req.agent.verified_host) : "An unverified agent";
-    $("title").innerHTML = "<em>" + esc(agentName) + "</em> is asking for authority to act on your behalf." + (d.purpose ? " <span style='color:var(--muted);font-size:17px;display:block;margin-top:6px'>" + esc(d.purpose) + "</span>" : "");
+    $("title").innerHTML = (req.started_by_principal ? "You are giving <em>" + esc(req.agent.verified ? agentName : req.agent.did.replace(/^did:web:/, "") + " (unverified)") + "</em> authority to act on your behalf." : "<em>" + esc(agentName) + "</em> is asking for authority to act on your behalf.") + (d.purpose ? " <span style='color:var(--muted);font-size:17px;display:block;margin-top:6px'>" + esc(d.purpose) + "</span>" : "");
     $("parties").innerHTML =
       '<div class="party"><div class="logo agent">' + esc(agentName[0].toUpperCase()) + '</div><div><div class="name">' + esc(agentName) + '</div><div class="sub mono">' + esc(req.agent.did) + "</div><div class='sub'>" + (d.agent?.runtime ? "Runtime attested: " + esc(d.agent.runtime) : "No runtime attestation") + "</div>" +
       (req.agent.verified ? '<span class="pill good">Domain verified · ' + esc(req.agent.verified_host) + "</span>" : '<span class="pill bad">Unverified agent</span>') + '<span class="pill neutral">' + req.agent.mandates_issued + " mandate" + (req.agent.mandates_issued === 1 ? "" : "s") + " issued</span></div></div>" +
@@ -178,7 +178,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       '<div class="clauses hidden" id="clauses">' +
         '<div class="clause"><div class="k">May<small>Without asking you again</small></div><div class="caps">' + d.scope.may.map((a) => '<div class="cap"><span class="tick yes">✓</span><span>' + esc(act(a)) + '</span></div>').join("") + "</div></div>" +
         (d.scope.may_not?.length ? '<div class="clause"><div class="k">May not<small>Refused at the counterparty even if asked</small></div><div class="caps">' + d.scope.may_not.map((a) => '<div class="cap" style="color:var(--muted)"><span class="tick no">✕</span><span>' + esc(act(a)) + '</span></div>').join("") + "</div></div>" : "") +
-        (hasSpend ? '<div class="clause"><div class="k">Spend<small>You can lower what it asked for</small></div><div class="limits">' +
+        (hasSpend ? '<div class="clause"><div class="k">Spend<small>' + (req.started_by_principal ? "What you entered; you can lower it" : "You can lower what it asked for") + '</small></div><div class="limits">' +
           '<div class="limit"><label for="total">Total ceiling (' + esc(ccy) + ')</label><input type="number" id="total" min="0" step="1" value="' + L.total / 100 + '"><span class="req" id="totalReq"></span></div>' +
           '<div class="limit"><label for="per_txn">Per transaction (' + esc(ccy) + ')</label><input type="number" id="per_txn" min="0" step="1" value="' + L.per_txn / 100 + '"><span class="req" id="per_txnReq"></span></div>' +
           (L.confirm_over !== undefined ? '<div class="limit"><label for="confirm_over">Ask me first above (' + esc(ccy) + ')</label><input type="number" id="confirm_over" min="0" step="1" value="' + L.confirm_over / 100 + '"><span class="req" id="confirm_overReq"></span></div>' : "") +
@@ -199,8 +199,8 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     };
     const sync = () => {
       const v = read();
-      for (const k of ["total", "per_txn", "confirm_over"]) { const el = $(k + "Req"); if (!el || L[k] === undefined) continue; const changed = v[k] !== L[k]; el.textContent = "Requested " + fmt(L[k], ccy) + (changed ? " · you set " + fmt(v[k], ccy) : ""); el.classList.toggle("changed", changed); if (v[k] > L[k]) { el.textContent = "Cannot exceed the " + fmt(L[k], ccy) + " requested"; } }
-      if ($("daysReq")) $("daysReq").textContent = "Agent asked for " + days + " day" + (days === 1 ? "" : "s");
+      for (const k of ["total", "per_txn", "confirm_over"]) { const el = $(k + "Req"); if (!el || L[k] === undefined) continue; const changed = v[k] !== L[k]; el.textContent = (req.started_by_principal ? "You entered " : "Requested ") + fmt(L[k], ccy) + (changed ? " · you set " + fmt(v[k], ccy) : ""); el.classList.toggle("changed", changed); if (v[k] > L[k]) { el.textContent = "Cannot exceed the " + fmt(L[k], ccy) + (req.started_by_principal ? " you entered" : " requested"); } }
+      if ($("daysReq")) $("daysReq").textContent = (req.started_by_principal ? "You entered " : "Agent asked for ") + days + " day" + (days === 1 ? "" : "s");
       $("summary").innerHTML =
         '<div class="srow"><span class="tick yes">✓</span><span>' + esc(act(d.scope.may[0])) + (d.scope.may.length > 1 ? " and " + (d.scope.may.length - 1) + " other action" + (d.scope.may.length > 2 ? "s" : "") : "") + " on your behalf.</span></div>" +
         (hasSpend ? '<div class="srow"><span class="tick yes">$</span><span>Spend up to <b>' + fmt(v.total, ccy) + "</b> in total, <b>" + fmt(v.per_txn, ccy) + "</b> per transaction." + (v.confirm_over !== undefined ? " Asks you first above <b>" + fmt(v.confirm_over, ccy) + "</b>" + (L.confirm_on?.length ? " and before " + L.confirm_on.map(act).join(", ") : "") + "." : "") + "</span></div>" : '<div class="srow"><span class="tick no">$</span><span>No spending authority.</span></div>') +
@@ -231,9 +231,12 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     if (state === "approved") {
       const m = out.mandate;
       stage('<div class="step"><div class="row"><span class="tick yes" style="width:36px;height:36px;border-radius:50%;font-size:16px">✓</span><h2>Mandate issued</h2></div>' +
-        '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by the issuer. It collects the token itself; you can close this page, or <a href="/account" style="color:var(--accent)">see and revoke your mandates</a>.</p>' +
+        (req.started_by_principal
+          ? '<p>The mandate is signed by your passkey and co-signed by the issuer, but ' + esc(req.agent.operator || req.agent.did) + ' does not know about it yet. Give the agent this code. It is not a secret: only that agent can collect the mandate with it.</p><div class="row"><span class="mono" id="code" style="font-size:15px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)">' + esc(m.id) + '</span><button class="btn small" id="copyCode">Copy</button></div><p>The code stays on <a href="/account" style="color:var(--accent)">your mandates page</a>, where you can also revoke the mandate.</p>'
+          : '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by the issuer. It collects the token itself; you can close this page, or <a href="/account" style="color:var(--accent)">see and revoke your mandates</a>.</p>') +
         '<dl class="kv"><dt>Mandate</dt><dd class="mono">' + esc(m.id) + "</dd><dt>Spend</dt><dd>" + (m.limits.total !== undefined ? fmt(m.limits.total, m.limits.ccy) + " total · " + fmt(m.limits.per_txn, m.limits.ccy) + " per transaction" : "none") + "</dd><dt>Expires</dt><dd>" + new Date(m.exp * 1000).toLocaleString() + "</dd><dt>Signed by</dt><dd>" + m.sig.map((s) => s.by + " (" + s.alg + (s.webauthn ? ", passkey" : "") + ")").join(", ") + "</dd></dl>" +
         '<details><summary class="eyebrow" style="cursor:pointer">What the agent carries</summary><pre>' + esc(JSON.stringify(m, null, 2)) + "</pre></details></div>");
+      if ($("copyCode")) $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(m.id); $("copyCode").textContent = "Copied"; } catch { getSelection().selectAllChildren($("code")); } };
     } else {
       const msg = { declined: "You declined. Nothing was signed and the agent holds no authority.", approved_before: "This request was already approved.", expired: "This request expired before it was answered.", declined_before: "This request was already declined." }[state] || state;
       stage('<div class="step"><h2>' + esc(state === "declined" ? "Request declined" : "Request closed") + "</h2><p>" + esc(msg) + "</p></div>");
