@@ -55,7 +55,7 @@ Ordered by how much damage each could do.
 ## Not started: go to market
 
 - **Writing your own mandate is new (29 Dec) and has gaps.**
-  - Not signed with a real passkey yet. The script approves with a test key; in a browser the form was followed only as far as the consent page, so the terms and the "give the agent this code" screens for a person-started mandate have not been seen on screen.
+  - Signed with a real Touch ID passkey on `getwarrant.dev` on 29 Dec (Google sign-in): form, full terms, approval, the "give the agent this code" screen, collection by the named agent (another agent got 404), revoke from the dashboard, then collection refused as `revoked`. No action was attempted under that mandate, and the Copy button was not pressed.
   - The person types action and service names as the agent spells them (`travel:book_flight`, `iata:*`). There is no list to pick from and nothing checks that the agent or any service understands a name.
   - The agent is not told. The person has to pass on the mandate id, and the agent's software has to call `collectMandate`. Nothing notifies the agent, and the Python package has no agent side at all.
   - `confirm_on` and `may_not` cannot be set in the form.

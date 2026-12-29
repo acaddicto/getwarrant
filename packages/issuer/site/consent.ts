@@ -172,7 +172,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     const days = Math.max(1, Math.round(((d.exp ?? 0) - (d.nbf ?? Math.floor(Date.now() / 1000))) / 86400)) || 7;
     stage(
       '<div class="body">' +
-      (req.agent.verified ? "" : '<div class="err" style="padding:14px 0 0"><b>This agent has not proved who it is.</b> It calls itself “' + esc(req.agent.operator || "unnamed") + '” and uses the identifier ' + esc(req.agent.did) + ', but nothing confirms it controls that domain. Approve only if you started this request yourself and trust where the link came from.</div>') +
+      (req.agent.verified ? "" : '<div class="err" style="padding:14px 0 0"><b>This agent has not proved who it is.</b> It calls itself “' + esc(req.agent.operator || "unnamed") + '” and uses the identifier ' + esc(req.agent.did) + ', but nothing confirms it controls that domain. ' + (req.started_by_principal ? "Approve only if this identifier is exactly the one your agent gave you: whoever registered it is who receives this authority." : "Approve only if you started this request yourself and trust where the link came from.") + '</div>') +
       '<div class="summary" id="summary"></div>' +
       '<div><button class="btn ghost small" id="toggle" aria-expanded="false" style="margin-left:-10px">Adjust limits and show full terms ↓</button></div>' +
       '<div class="clauses hidden" id="clauses">' +
