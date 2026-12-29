@@ -60,12 +60,12 @@ Ordered by how much damage each could do.
   - The agent is not told. The person has to pass on the mandate id, and the agent's software has to call `collectMandate`. Nothing notifies the agent, and the Python package has no agent side at all.
   - `confirm_on` and `may_not` cannot be set in the form.
 - **Who pays is decided (22 Dec): counterparties, by verified action.** The libraries and spec stay free. Metering is live; what is missing before a first invoice:
-  - A price per verified action. The landing page says one will be published before any charge; the 1,000-a-month allowance on it is a placeholder Ashan has not confirmed.
+  - The price is published (29 Dec, Ashan's decision): US$0.01 per verified action after 1,000 a month, US$0.005 past 100,000 in a month, custom above a million. It is written into the landing page and the usage page, not into the issuer: the usage answer carries no price, so the libraries cannot report a cost. The landing page says "talk to us" for large volumes and gives no way to do so. Denied actions count as verified actions and would be charged.
   - Billing. Nothing sends an invoice or takes a card; this needs a Stripe account (Ashan's) and terms of service.
   - Enforcement. Going over the allowance changes nothing; the issuer only reports it.
   - A way to reach a counterparty: registration takes a key and a name, no email or contact.
   - A sign-in for counterparties. The usage page (`/usage`) is opened with a five-minute link made by the service's own code (`verifier.usageLink()`); there is no account, no team access and no way to open it without running code. Anyone who gets the link within five minutes can read the numbers.
-  - The usage page shows counts only: no price, no invoice, no list of the individual actions behind a count.
+  - The usage page shows counts and what they would cost at the published price: no invoice, no list of the individual actions behind a count.
   - The count is only what reaches the issuer. A counterparty that verifies locally and posts no ledger record is not counted (it also gets no shared spending total, replay refusal or confirmations). The count is written after the record, not in the same transaction, so a database error at that moment loses one count; it is logged.
 - Pick the first audience. The suggestion on the table is people running MCP servers: "human-signed spending limits for tool calls" can be adopted by one developer alone.
 - Express a Warrant mandate in the formats that are gaining ground (Google's AP2, the OAuth-based agent authorization work), so Warrant can be a neutral verifier and not a competing format.

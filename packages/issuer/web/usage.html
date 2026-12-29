@@ -126,17 +126,21 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
     const cur = (u.months || []).find((m) => m.month === now) || { month: now, verified_actions: 0, allowed: 0, confirmed: 0, denied: 0, hosted: 0, dry_runs: 0, over_allowance: 0 };
     const pct = inc ? Math.min(100, Math.round((cur.verified_actions / inc) * 100)) : cur.verified_actions ? 100 : 0;
     const over = cur.over_allowance > 0;
+    // The published price: one US cent per verified action past the allowance, half a cent past 100,000 in a month.
+    const TIER = 100000;
+    const cents = (total) => Math.max(0, Math.min(total, TIER) - inc) + Math.max(0, total - Math.max(TIER, inc)) / 2;
+    const usd = (total) => "US$" + (cents(total) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     $("title").innerHTML = "Usage for <em>" + esc(u.id) + "</em>";
     $("who").textContent = u.plan + " plan";
-    const rows = (u.months || []).map((m) => "<tr><td>" + esc(monthName(m.month)) + '</td><td class="num">' + n(m.verified_actions) + '</td><td class="num">' + n(m.allowed) + '</td><td class="num">' + n(m.confirmed) + '</td><td class="num">' + n(m.denied) + '</td><td class="num">' + n(m.hosted) + '</td><td class="num">' + n(m.dry_runs) + '</td><td class="num">' + n(m.over_allowance) + "</td></tr>").join("");
+    const rows = (u.months || []).map((m) => "<tr><td>" + esc(monthName(m.month)) + '</td><td class="num">' + n(m.verified_actions) + '</td><td class="num">' + n(m.allowed) + '</td><td class="num">' + n(m.confirmed) + '</td><td class="num">' + n(m.denied) + '</td><td class="num">' + n(m.hosted) + '</td><td class="num">' + n(m.dry_runs) + '</td><td class="num">' + n(m.over_allowance) + '</td><td class="num">' + usd(m.verified_actions) + "</td></tr>").join("");
     $("stage").innerHTML =
       '<div class="sec"><h2>' + esc(monthName(now)) + ' <span class="count">so far</span></h2>' +
       '<div class="stats"><div class="stat"><b>' + n(cur.verified_actions) + "</b><span>verified actions</span></div>" +
       '<div class="stat"><b>' + n(inc) + "</b><span>included each month</span></div>" +
       '<div class="stat"><b>' + n(cur.over_allowance) + "</b><span>over the allowance</span></div></div>" +
       '<div class="bar' + (over ? " over" : "") + '" role="img" aria-label="' + pct + ' percent of the monthly allowance used"><i style="width:' + pct + '%"></i></div>' +
-      "<p>" + (u.billing === "none" ? "Nothing is charged for this. Warrant is in preview and has no billing; going over the allowance changes nothing." : "Billing: " + esc(u.billing) + ".") + "</p></div>" +
-      '<div class="sec"><h2>By month</h2>' + (rows ? '<div class="tbl"><table><thead><tr><th>Month</th><th class="num">Verified actions</th><th class="num">Allowed</th><th class="num">Confirm asked</th><th class="num">Denied</th><th class="num">Of which hosted</th><th class="num">Dry runs</th><th class="num">Over allowance</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : "<p>Nothing has been counted for this service yet.</p>") +
+      "<p>" + (u.billing === "none" ? "Nothing is charged for this. Warrant is in preview and has no billing; going over the allowance changes nothing. At the published price of US$0.01 per verified action past the allowance (US$0.005 past 100,000 in a month), this month so far would come to <b>" + usd(cur.verified_actions) + "</b>." : "Billing: " + esc(u.billing) + ".") + "</p></div>" +
+      '<div class="sec"><h2>By month</h2>' + (rows ? '<div class="tbl"><table><thead><tr><th>Month</th><th class="num">Verified actions</th><th class="num">Allowed</th><th class="num">Confirm asked</th><th class="num">Denied</th><th class="num">Of which hosted</th><th class="num">Dry runs</th><th class="num">Over allowance</th><th class="num">At the published price</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : "<p>Nothing has been counted for this service yet.</p>") +
       '<p style="font-size:12.5px">Hosted means the issuer ran the checks for you. Dry runs are shown but never counted as verified actions. Months are in UTC.</p></div>' +
       '<div class="sec"><div class="actions"><button class="btn" id="again">Use another link</button></div></div>';
     $("again").onclick = () => ask();

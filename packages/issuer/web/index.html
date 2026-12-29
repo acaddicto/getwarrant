@@ -36,7 +36,7 @@ h1{margin:12px 0 16px;font-family:var(--serif);font-weight:500;font-size:clamp(3
 section{padding:56px 0;border-top:1px solid var(--line)}
 h2{margin:0 0 8px;font-family:var(--serif);font-weight:500;font-size:28px;line-height:1.2;text-wrap:balance}
 .sub{color:var(--muted);margin:0 0 28px;max-width:44em}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}@media(max-width:860px){.grid{grid-template-columns:1fr}}@media(min-width:861px){.grid.two{grid-template-columns:repeat(2,1fr)}}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:20px}.card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14.5px}
 .num{font-family:var(--serif);font-style:italic;color:var(--accent);font-size:20px;margin-bottom:8px}
 .verdicts{display:grid;gap:10px}.verdict{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;font-size:14.5px}.verdict p{margin:0;color:var(--muted)}
@@ -144,10 +144,11 @@ warrant = WarrantVerifier(ISSUER, counterparty="api:booking.com", key_id="api:bo
 <section id="pricing">
   <h2>Free to verify yourself. Pay for the hosted service by use.</h2>
   <p class="sub">The people who sign mandates never pay, and neither do agents. A service that accepts mandates pays only for what the hosted issuer does for it.</p>
-  <div class="grid">
+  <div class="grid two">
     <div class="card"><h3>Open</h3><p>The specification and the Node, Python and core libraries are free. Signatures, scope and limits can be checked on your own machine without asking anyone.</p></div>
     <div class="card"><h3>Counted by verified action</h3><p>One verified action is one decision the issuer records for your service: allow, confirm or deny. Replayed attempts and dry runs are not counted. The first 1,000 each month are included.</p></div>
-    <div class="card"><h3>Preview: nothing is charged</h3><p>While Warrant is in preview there is no billing. Your count is yours to read at any time, in code with <code>verifier.usage()</code> or on the <a href="/usage">usage page</a>, and a price per action will be published here before any charge begins.</p></div>
+    <div class="card"><h3>US$0.01 per verified action</h3><p>After the first 1,000 each month, a verified action costs one US cent. Past 100,000 in a month, each further one costs half a cent. Above a million a month, talk to us.</p></div>
+    <div class="card"><h3>Preview: nothing is charged yet</h3><p>While Warrant is in preview there is no billing, and none will begin without notice. Your count is yours to read at any time, in code with <code>verifier.usage()</code> or on the <a href="/usage">usage page</a>, which also shows what it would cost at this price.</p></div>
   </div>
 </section>
 
