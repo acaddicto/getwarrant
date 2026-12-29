@@ -117,7 +117,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     const oidc = opts.filter((o) => o.kind === "oidc"), demo = opts.some((o) => o.kind === "demo");
     return oidc.map((o) => '<div class="row"><button class="btn primary" data-oidc="' + esc(o.root) + '">Continue with ' + esc(o.label) + "</button></div>").join("") +
       (demo ? '<div class="row"><input type="text" id="demoName" placeholder="Your name (demo wallet)" autocomplete="off"><button class="btn' + (oidc.length ? "" : " primary") + '" id="demoBtn">Sign in with demo wallet</button></div><p style="font-size:12.5px;color:var(--muted)">The demo wallet is for trying things out: it takes any name and proves nothing about who you are.</p>' : "") +
-      (!oidc.length && !demo ? '<div class="err">This issuer has no sign-in provider set up.</div>' : "") + (err ? '<div class="err">' + esc(err) + "</div>" : "");
+      (!oidc.length && !demo ? '<div class="err">Warrant has no sign-in provider set up here.</div>' : "") + (err ? '<div class="err">' + esc(err) + "</div>" : "");
   };
   const wireSignIn = (onDone, onErr) => {
     document.querySelectorAll("[data-oidc]").forEach((b) => (b.onclick = async () => {
@@ -142,9 +142,9 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
     const d = req.draft, agentName = req.agent.verified ? (req.agent.operator || req.agent.verified_host) : "An unverified agent";
     $("title").innerHTML = (req.started_by_principal ? "You are giving <em>" + esc(req.agent.verified ? agentName : req.agent.did.replace(/^did:web:/, "") + " (unverified)") + "</em> authority to act on your behalf." : "<em>" + esc(agentName) + "</em> is asking for authority to act on your behalf.") + (d.purpose ? " <span style='color:var(--muted);font-size:17px;display:block;margin-top:6px'>" + esc(d.purpose) + "</span>" : "");
     $("parties").innerHTML =
-      '<div class="party"><div class="logo agent">' + esc(agentName[0].toUpperCase()) + '</div><div><div class="name">' + esc(agentName) + '</div><div class="sub mono">' + esc(req.agent.did) + "</div><div class='sub'>" + (d.agent?.runtime ? "Runtime attested: " + esc(d.agent.runtime) : "No runtime attestation") + "</div>" +
+      '<div class="party"><div class="logo agent">' + esc(agentName[0].toUpperCase()) + '</div><div><div class="name">' + esc(agentName) + '</div><div class="sub mono">' + esc(req.agent.did) + "</div><div class='sub'>" + (d.agent?.runtime ? "Runs on: " + esc(d.agent.runtime) : "Its software has not been independently checked") + "</div>" +
       (req.agent.verified ? '<span class="pill good">Domain verified · ' + esc(req.agent.verified_host) + "</span>" : '<span class="pill bad">Unverified agent</span>') + '<span class="pill neutral">' + req.agent.mandates_issued + " mandate" + (req.agent.mandates_issued === 1 ? "" : "s") + " issued</span></div></div>" +
-      '<div class="party"><div class="logo">' + (me ? esc(me.display[0].toUpperCase()) : "?") + '</div><div><div class="name">You</div><div class="sub">' + (me ? "Signed in through <b>" + esc(me.root) + "</b> · assurance " + esc(me.level) + "<br>Signing key: " + (me.passkeys.length ? "passkey on this device" : "no passkey yet") : "Not signed in") + '</div><span class="pill accent">Principal</span></div></div>';
+      '<div class="party"><div class="logo">' + (me ? esc(me.display[0].toUpperCase()) : "?") + '</div><div><div class="name">You</div><div class="sub">' + (me ? "Signed in through <b>" + esc(me.root) + "</b> · identity check: " + esc({ low: "basic", substantial: "strong", high: "strongest" }[me.level] || me.level) + "<br>Signing key: " + (me.passkeys.length ? "passkey on this device" : "no passkey yet") : "Not signed in") + '</div><span class="pill accent">Giving the authority</span></div></div>';
     $("who").textContent = me ? me.display + " · " + me.root : "";
   }
   function stage(html) { $("stage").innerHTML = html; }
@@ -155,7 +155,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
   }
 
   function stagePasskey(err) {
-    stage('<div class="step"><h2>Create a passkey to sign mandates</h2><p>Every mandate you approve, and every confirmation you give, is signed by a passkey on this device. The issuer only ever sees the public key. Counterparties verify your signature directly; the issuer cannot forge it.</p>' +
+    stage('<div class="step"><h2>Create a passkey to sign mandates</h2><p>Every mandate you approve, and every confirmation you give, is signed by a passkey on this device. Warrant only ever sees the public half of it. Services check your signature directly; Warrant cannot forge it.</p>' +
       '<div class="row"><button class="btn primary" id="pkBtn">Create passkey</button><button class="btn ghost small" id="signOut">Not you? Sign out</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>");
     $("signOut").onclick = signOut;
     $("pkBtn").onclick = async () => {
@@ -174,17 +174,17 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       '<div><button class="btn ghost small" id="toggle" aria-expanded="false" style="margin-left:-10px">Adjust limits and show full terms ↓</button></div>' +
       '<div class="clauses hidden" id="clauses">' +
         '<div class="clause"><div class="k">May<small>Without asking you again</small></div><div class="caps">' + d.scope.may.map((a) => '<div class="cap"><span class="tick yes">✓</span><span>' + esc(act(a)) + '</span></div>').join("") + "</div></div>" +
-        (d.scope.may_not?.length ? '<div class="clause"><div class="k">May not<small>Refused at the counterparty even if asked</small></div><div class="caps">' + d.scope.may_not.map((a) => '<div class="cap" style="color:var(--muted)"><span class="tick no">✕</span><span>' + esc(act(a)) + '</span></div>').join("") + "</div></div>" : "") +
+        (d.scope.may_not?.length ? '<div class="clause"><div class="k">May not<small>Refused by the service even if asked</small></div><div class="caps">' + d.scope.may_not.map((a) => '<div class="cap" style="color:var(--muted)"><span class="tick no">✕</span><span>' + esc(act(a)) + '</span></div>').join("") + "</div></div>" : "") +
         (hasSpend ? '<div class="clause"><div class="k">Spend<small>' + (req.started_by_principal ? "What you entered; you can lower it" : "You can lower what it asked for") + '</small></div><div class="limits">' +
           '<div class="limit"><label for="total">Total ceiling (' + esc(ccy) + ')</label><input type="number" id="total" min="0" step="1" value="' + L.total / 100 + '"><span class="req" id="totalReq"></span></div>' +
           '<div class="limit"><label for="per_txn">Per transaction (' + esc(ccy) + ')</label><input type="number" id="per_txn" min="0" step="1" value="' + L.per_txn / 100 + '"><span class="req" id="per_txnReq"></span></div>' +
           (L.confirm_over !== undefined ? '<div class="limit"><label for="confirm_over">Ask me first above (' + esc(ccy) + ')</label><input type="number" id="confirm_over" min="0" step="1" value="' + L.confirm_over / 100 + '"><span class="req" id="confirm_overReq"></span></div>' : "") +
           '<div class="limit"><label for="days">Valid for</label><select id="days"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select><span class="req" id="daysReq"></span></div>' +
         "</div></div>" : "") +
-        '<div class="clause"><div class="k">Counterparties<small>Who will honour this mandate</small></div><div>' + d.scope.counterparties.map((c) => '<span class="chip">' + esc(c) + "</span>").join("") + "</div></div>" +
-        '<div class="clause"><div class="k">Sub-agents<small>Hand-offs can only be narrower</small></div><div>' + (d.delegation.max_depth > 0 ? "May hand off to sub-agents, " + d.delegation.max_depth + " level" + (d.delegation.max_depth > 1 ? "s" : "") + " deep, each bound by these limits." : "May not hand off to other agents.") + "</div></div>" +
+        '<div class="clause"><div class="k">Services<small>Where the agent may use this mandate</small></div><div>' + d.scope.counterparties.map((c) => '<span class="chip">' + esc(c) + "</span>").join("") + "</div></div>" +
+        '<div class="clause"><div class="k">Other agents<small>Hand-offs can only be narrower</small></div><div>' + (d.delegation.max_depth > 0 ? "May hand part of this to other agents, " + d.delegation.max_depth + " level" + (d.delegation.max_depth > 1 ? "s" : "") + " deep, each bound by these limits." : "May not hand off to other agents.") + "</div></div>" +
       "</div></div>" +
-      '<div class="foot"><div class="stamp"><span class="seal">w</span><span>Signed by your passkey · every action is signed by the acting agent and logged · revoke at any time, cascading to sub-agents</span></div>' +
+      '<div class="foot"><div class="stamp"><span class="seal">w</span><span>Signed by your passkey · every action is signed by the acting agent and logged · revoke at any time, including anything handed on to other agents</span></div>' +
       (err ? '<div class="err">' + esc(err) + "</div>" : "") +
       '<div class="actions"><button class="btn" id="decline">Decline</button><button class="btn primary" id="approve">Approve with passkey</button></div>' +
       '<div class="req" style="text-align:right;padding-bottom:6px">Signing with ' + esc(describe(myPasskey())) + ' · <button class="btn ghost small" id="newPk" style="height:auto;padding:0">Passkey not on this device? Create one here</button></div></div>'
@@ -202,7 +202,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
         '<div class="srow"><span class="tick yes">✓</span><span>' + esc(act(d.scope.may[0])) + (d.scope.may.length > 1 ? " and " + (d.scope.may.length - 1) + " other action" + (d.scope.may.length > 2 ? "s" : "") : "") + " on your behalf.</span></div>" +
         (hasSpend ? '<div class="srow"><span class="tick yes">$</span><span>Spend up to <b>' + fmt(v.total, ccy) + "</b> in total, <b>" + fmt(v.per_txn, ccy) + "</b> per transaction." + (v.confirm_over !== undefined ? " Asks you first above <b>" + fmt(v.confirm_over, ccy) + "</b>" + (L.confirm_on?.length ? " and before " + L.confirm_on.map(act).join(", ") : "") + "." : "") + "</span></div>" : '<div class="srow"><span class="tick no">$</span><span>No spending authority.</span></div>') +
         (d.scope.may_not?.length ? '<div class="srow"><span class="tick no">✕</span><span>Cannot ' + d.scope.may_not.map(act).join(", ") + ".</span></div>" : "") +
-        '<div class="srow"><span class="tick yes">◷</span><span>Valid for <b>' + v.days + " day" + (v.days === 1 ? "" : "s") + "</b>, with " + d.scope.counterparties.length + " counterpart" + (d.scope.counterparties.length === 1 ? "y" : "ies") + ".</span></div>";
+        '<div class="srow"><span class="tick yes">◷</span><span>Valid for <b>' + v.days + " day" + (v.days === 1 ? "" : "s") + "</b>, with " + d.scope.counterparties.length + " service" + (d.scope.counterparties.length === 1 ? "" : "s") + ".</span></div>";
     };
     sync();
     for (const id of ["total", "per_txn", "confirm_over", "days"]) { const el = $(id); if (el) el.addEventListener("input", sync); }
@@ -229,9 +229,9 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       const m = out.mandate;
       stage('<div class="step"><div class="row"><span class="tick yes" style="width:36px;height:36px;border-radius:50%;font-size:16px">✓</span><h2>Mandate issued</h2></div>' +
         (req.started_by_principal
-          ? '<p>The mandate is signed by your passkey and co-signed by the issuer, but ' + esc(req.agent.operator || req.agent.did) + ' does not know about it yet. Give the agent this code. It is not a secret: only that agent can collect the mandate with it.</p><div class="row"><span class="mono" id="code" style="font-size:15px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)">' + esc(m.id) + '</span><button class="btn small" id="copyCode">Copy</button></div><p>The code stays on <a href="/account" style="color:var(--accent)">your mandates page</a>, where you can also revoke the mandate.</p>'
-          : '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by the issuer. It collects the token itself; you can close this page, or <a href="/account" style="color:var(--accent)">see and revoke your mandates</a>.</p>') +
-        '<dl class="kv"><dt>Mandate</dt><dd class="mono">' + esc(m.id) + "</dd><dt>Spend</dt><dd>" + (m.limits.total !== undefined ? fmt(m.limits.total, m.limits.ccy) + " total · " + fmt(m.limits.per_txn, m.limits.ccy) + " per transaction" : "none") + "</dd><dt>Expires</dt><dd>" + new Date(m.exp * 1000).toLocaleString() + "</dd><dt>Signed by</dt><dd>" + m.sig.map((s) => s.by + " (" + s.alg + (s.webauthn ? ", passkey" : "") + ")").join(", ") + "</dd></dl>" +
+          ? '<p>The mandate is signed by your passkey and co-signed by Warrant, but ' + esc(req.agent.operator || req.agent.did) + ' does not know about it yet. Give the agent this code. It is not a secret: only that agent can collect the mandate with it.</p><div class="row"><span class="mono" id="code" style="font-size:15px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)">' + esc(m.id) + '</span><button class="btn small" id="copyCode">Copy</button></div><p>The code stays on <a href="/account" style="color:var(--accent)">your mandates page</a>, where you can also revoke the mandate.</p>'
+          : '<p>' + esc(req.agent.operator || req.agent.did) + ' now holds a mandate signed by your passkey and co-signed by Warrant. It collects the token itself; you can close this page, or <a href="/account" style="color:var(--accent)">see and revoke your mandates</a>.</p>') +
+        '<dl class="kv"><dt>Mandate</dt><dd class="mono">' + esc(m.id) + "</dd><dt>Spend</dt><dd>" + (m.limits.total !== undefined ? fmt(m.limits.total, m.limits.ccy) + " total · " + fmt(m.limits.per_txn, m.limits.ccy) + " per transaction" : "none") + "</dd><dt>Expires</dt><dd>" + new Date(m.exp * 1000).toLocaleString() + "</dd><dt>Signed by</dt><dd>" + m.sig.map((s) => (s.by === "principal" ? "you" + (s.webauthn ? " (passkey)" : "") : s.by === "issuer" ? "Warrant" : s.by)).join(" and ") + "</dd></dl>" +
         '<details><summary class="eyebrow" style="cursor:pointer">What the agent carries</summary><pre>' + esc(JSON.stringify(m, null, 2)) + "</pre></details></div>");
       if ($("copyCode")) $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(m.id); $("copyCode").textContent = "Copied"; } catch { getSelection().selectAllChildren($("code")); } };
     } else {
@@ -266,7 +266,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
       }
       const amount = c.amount == null ? "no amount" : ccy ? fmt(c.amount, ccy) : String(c.amount / 100);
       stage('<div class="step"><h2>Confirm this action</h2><p>It is within the mandate you signed, but above the point where you asked to be consulted. Nothing happens until you answer; the request expires ' + esc(new Date(c.expires_at).toLocaleTimeString()) + ".</p>" +
-        '<dl class="kv"><dt>Action</dt><dd>' + esc(act(c.action_type)) + "</dd><dt>Amount</dt><dd>" + esc(amount) + "</dd><dt>Counterparty</dt><dd class='mono'>" + esc(c.counterparty) + "</dd><dt>Mandate</dt><dd class='mono'>" + esc(c.mandate_id) + "</dd></dl>" +
+        '<dl class="kv"><dt>Action</dt><dd>' + esc(act(c.action_type)) + "</dd><dt>Amount</dt><dd>" + esc(amount) + "</dd><dt>Service</dt><dd class='mono'>" + esc(c.counterparty) + "</dd><dt>Mandate</dt><dd class='mono'>" + esc(c.mandate_id) + "</dd></dl>" +
         '<div class="row"><button class="btn primary" id="cfAllow">Allow with passkey</button><button class="btn ghost" id="cfDeny">Deny</button><button class="btn ghost small" id="cfNewPk">Passkey not on this device? Create one here</button></div>' + (err ? '<div class="err">' + esc(err) + "</div>" : "") + "</div>");
       $("cfNewPk").onclick = async () => { try { await createPasskey(); await bootConfirm(); } catch (e) { bootConfirm(pkError(e)); } };
       const answer = async (reply) => {
@@ -278,7 +278,7 @@ pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;overf
           const cred = await navigator.credentials.get({ publicKey: { challenge, rpId: me.rp_id, allowCredentials: me.passkeys.map((k) => ({ type: "public-key", id: unb64u(k.credential_id) })), userVerification: "preferred", timeout: 120000 } });
           const r = cred.response;
           await api("POST", "/confirm/" + CFM + "/reply", { reply, credential_id: cred.id, sig: { alg: "ES256", value: b64u(r.signature), webauthn: { authenticatorData: b64u(r.authenticatorData), clientDataJSON: b64u(r.clientDataJSON) } } });
-          stage('<div class="step"><h2>' + (reply === "allow" ? "Allowed" : "Denied") + "</h2><p>" + (reply === "allow" ? "Your signed answer is on the ledger. The agent can now repeat exactly this action, once." : "Your signed refusal is on the ledger. The agent cannot proceed with this action.") + ' You can close this page.</p></div>');
+          stage('<div class="step"><h2>' + (reply === "allow" ? "Allowed" : "Denied") + "</h2><p>" + (reply === "allow" ? "Your signed answer is on record. The agent can now repeat exactly this action, once." : "Your signed refusal is on record. The agent cannot proceed with this action.") + ' You can close this page.</p></div>');
         } catch (e) { bootConfirm(e.name === "NotAllowedError" ? "The passkey prompt was cancelled or timed out, or none of your passkeys is on this device. You can create one here." : e.message); }
       };
       $("cfAllow").onclick = () => answer("allow");

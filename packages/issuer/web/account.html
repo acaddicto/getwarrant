@@ -69,7 +69,7 @@ a{color:var(--accent)}
   <header><span class="mark">w</span>Warrant <span class="who" id="who"></span></header>
   <main>
     <div class="letter">
-      <div class="head"><div class="eyebrow">Principal</div><h1 id="title">Loading…</h1></div>
+      <div class="head"><div class="eyebrow">Your mandates</div><h1 id="title">Loading…</h1></div>
       <div id="stage"></div>
     </div>
   </main>
@@ -108,7 +108,7 @@ a{color:var(--accent)}
     const oidc = opts.filter((o) => o.kind === "oidc"), demo = opts.some((o) => o.kind === "demo");
     return oidc.map((o) => '<div class="row"><button class="btn primary" data-oidc="' + esc(o.root) + '">Continue with ' + esc(o.label) + "</button></div>").join("") +
       (demo ? '<div class="row"><input type="text" id="demoName" placeholder="Your name (demo wallet)" autocomplete="off"><button class="btn' + (oidc.length ? "" : " primary") + '" id="demoBtn">Sign in with demo wallet</button></div><p style="font-size:12.5px;color:var(--muted)">The demo wallet is for trying things out: it takes any name and proves nothing about who you are.</p>' : "") +
-      (!oidc.length && !demo ? '<div class="err">This issuer has no sign-in provider set up.</div>' : "") + (err ? '<div class="err">' + esc(err) + "</div>" : "");
+      (!oidc.length && !demo ? '<div class="err">Warrant has no sign-in provider set up here.</div>' : "") + (err ? '<div class="err">' + esc(err) + "</div>" : "");
   };
   const wireSignIn = (onDone, onErr) => {
     document.querySelectorAll("[data-oidc]").forEach((b) => (b.onclick = async () => {
@@ -130,7 +130,7 @@ a{color:var(--accent)}
   async function signIn(err) {
     $("title").textContent = "Sign in to see what your agents may do.";
     $("who").textContent = "";
-    try { disco = disco || (await api("GET", "/.well-known/warrant.json", undefined, false)); } catch (e) { $("stage").innerHTML = '<div class="sec"><div class="err">The issuer cannot be reached right now: ' + esc(e.message) + "</div></div>"; return; }
+    try { disco = disco || (await api("GET", "/.well-known/warrant.json", undefined, false)); } catch (e) { $("stage").innerHTML = '<div class="sec"><div class="err">Warrant cannot be reached right now: ' + esc(e.message) + "</div></div>"; return; }
     $("stage").innerHTML = '<div class="sec"><p>Sign in the same way you did when you approved a mandate. Your sign-in provider vouches for who you are; Warrant never sees your password.</p>' + signInHtml(disco.sign_in || [], err) + "</div>";
     wireSignIn(load, signIn);
   }
@@ -179,11 +179,11 @@ a{color:var(--accent)}
     if (!roots.length) h += "<p>Nothing yet. A mandate appears here when you approve an agent's request, or when you write one yourself with New mandate.</p>";
     h += roots.map((m) => {
       const st = state(m), subs = mandates.filter((x) => x.root_id === m.id && x.parent_id).length, pct = m.total_limit ? Math.min(100, Math.round((m.spent / m.total_limit) * 100)) : 0;
-      return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " + esc(when(m.exp)) : st === "revoked" && m.revoked_at ? "revoked " + esc(when(m.revoked_at)) : st === "suspended" ? "suspended · runs until " + esc(when(m.exp)) : "expired " + esc(when(m.exp))) + (subs ? " · " + subs + " sub-agent" + (subs === 1 ? "" : "s") : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
+      return '<details class="item" data-id="' + esc(m.id) + '"' + (open.has(m.id) ? " open" : "") + '><summary><div><div class="t">' + agentName(m.agent_did, agents) + '</div><div class="m">' + esc(fmt(m.spent, m.ccy)) + " spent" + (m.total_limit != null ? " of " + esc(fmt(m.total_limit, m.ccy)) : "") + " · " + (st === "active" ? "until " + esc(when(m.exp)) : st === "revoked" && m.revoked_at ? "revoked " + esc(when(m.revoked_at)) : st === "suspended" ? "suspended · runs until " + esc(when(m.exp)) : "expired " + esc(when(m.exp))) + (subs ? " · " + subs + " handed on" : "") + "</div></div><div>" + pill(st) + '</div></summary><div class="detail" id="d_' + esc(m.id) + '">Loading…</div></details>';
     }).join("") + "</div>";
 
     const here = remembered();
-    h += '<div class="sec"><h2>Passkeys <span class="count">' + me.passkeys.length + "</span></h2><p>Mandates and confirmations are signed by a passkey on your device; the issuer only holds the public key. Each device needs its own.</p>" +
+    h += '<div class="sec"><h2>Passkeys <span class="count">' + me.passkeys.length + "</span></h2><p>Mandates and confirmations are signed by a passkey on your device; Warrant only holds the public half of it. Each device needs its own.</p>" +
       me.passkeys.map((k) => '<div class="item"><div class="line"><div><div class="t">' + esc(k.label || "Passkey") + (k.credential_id === here ? ' <span class="pill accent">This browser</span>' : "") + '</div><div class="m">created ' + esc(when(k.created_at)) + " · " + (k.last_used_at ? "last used " + esc(when(k.last_used_at)) : "never used") + '</div></div><button class="btn small" data-rm="' + esc(k.credential_id) + '">Remove</button></div></div>').join("") +
       '<div class="row"><button class="btn primary" id="newPk">Create a passkey on this device</button><span class="err" id="pkErr"></span></div></div>';
     $("stage").innerHTML = h;
@@ -271,7 +271,7 @@ a{color:var(--accent)}
         (L.total != null ? "<dt>Spend</dt><dd>" + esc(fmt(m.spent, ccy)) + " of " + esc(fmt(L.total, ccy)) + " · " + esc(fmt(L.per_txn, ccy)) + " per transaction" + (L.confirm_over != null ? " · asks you above " + esc(fmt(L.confirm_over, ccy)) : "") + '<div class="bar" style="margin-top:6px"><i style="width:' + Math.min(100, Math.round((m.spent / L.total) * 100)) + '%"></i></div></dd>' : "") +
         "<dt>Valid</dt><dd>" + esc(when(M.nbf * 1000)) + " to " + esc(when(M.exp * 1000)) + "</dd>" +
         (m.children.length ? "<dt>Handed on to</dt><dd>" + m.children.map((c) => '<div class="row" style="margin-bottom:4px"><span class="mono">' + esc(c.agent_did) + "</span> " + pill(c.status).replace('class="pill', 'style="margin:0" class="pill') + (c.status === "active" && st === "active" ? '<button class="btn small" data-revoke-sub="' + esc(c.id) + '" data-agent="' + esc(c.agent_did.replace(/^did:web:/, "")) + '">Revoke this one</button>' : "") + "</div>").join("") + "</dd>" : "") +
-        (m.revoked_at ? "<dt>Revoked</dt><dd>" + esc(when(m.revoked_at)) + " by " + esc(m.revoked_by) + (m.revoke_reason ? " · " + esc(m.revoke_reason) : "") + "</dd>" : "") +
+        (m.revoked_at ? "<dt>Revoked</dt><dd>" + esc(when(m.revoked_at)) + " by " + esc(m.revoked_by === "principal" ? "you" : m.revoked_by === "issuer" ? "Warrant" : m.revoked_by) + (m.revoke_reason && !/^(sub-agent )?revoked by principal$/.test(m.revoke_reason) ? " · " + esc(m.revoke_reason) : "") + "</dd>" : "") +
         '<dt>Mandate</dt><dd class="mono">' + esc(M.id) + '</dd><dt></dt><dd style="color:var(--muted);font-size:12.5px">If you wrote this mandate yourself, this is the code the agent collects it with.</dd></dl>';
       const rows = led.records.map((r) => {
         const rec = r.record || {}, reply = rec.kind === "confirm_reply";
@@ -280,12 +280,12 @@ a{color:var(--accent)}
         return '<tr data-d="' + esc(r.decision) + '"><td>' + esc(when(r.at)) + "</td><td>" + esc(what) + "</td><td>" + esc(who) + "</td><td>" + esc(r.counterparty) + '</td><td class="num">' + esc(r.amount != null ? fmt(r.amount, ccy) : "") + "</td><td>" + '<span class="pill ' + ({ allow: "good", deny: "bad", confirm: "warn" }[r.decision]) + '" style="margin:0">' + esc(r.decision === "confirm" ? "asked you" : r.decision === "allow" ? "allowed" : "refused") + "</span>" + (r.reason ? " " + esc(String(r.reason).replace(/_/g, " ")) : "") + "</td></tr>";
       }).join("");
       box.innerHTML = kv +
-        '<div><div class="eyebrow" style="margin-bottom:6px">Ledger · ' + led.records.length + " record" + (led.records.length === 1 ? "" : "s") + "</div>" + (rows ? '<div class="row" style="margin-bottom:8px">' + [["", "All"], ["allow", "Allowed"], ["deny", "Refused"], ["confirm", "Asked you"]].map(([d, label]) => '<button class="btn small' + (d ? "" : " primary") + '" data-filter="' + d + '">' + label + " " + (d ? led.records.filter((r) => r.decision === d).length : led.records.length) + "</button>").join("") + '</div><div class="tbl"><table><thead><tr><th>When</th><th>Action</th><th>Agent</th><th>Counterparty</th><th class="num">Amount</th><th>Outcome</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : '<div class="m" style="color:var(--muted)">Nothing has been attempted under this mandate.</div>') + "</div>" +
+        '<div><div class="eyebrow" style="margin-bottom:6px">Activity · ' + led.records.length + " record" + (led.records.length === 1 ? "" : "s") + "</div>" + (rows ? '<div class="row" style="margin-bottom:8px">' + [["", "All"], ["allow", "Allowed"], ["deny", "Refused"], ["confirm", "Asked you"]].map(([d, label]) => '<button class="btn small' + (d ? "" : " primary") + '" data-filter="' + d + '">' + label + " " + (d ? led.records.filter((r) => r.decision === d).length : led.records.length) + "</button>").join("") + '</div><div class="tbl"><table><thead><tr><th>When</th><th>Action</th><th>Agent</th><th>Service</th><th class="num">Amount</th><th>Outcome</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : '<div class="m" style="color:var(--muted)">Nothing has been attempted under this mandate.</div>') + "</div>" +
         '<div class="row">' + (st === "active" ? '<button class="btn danger" data-revoke="' + esc(id) + '">Revoke</button>' : "") + '<button class="btn" data-export="' + esc(id) + '">Download signed record</button><span class="err" data-err></span></div>';
       const err = box.querySelector("[data-err]");
       const rv = box.querySelector("[data-revoke]");
       if (rv) rv.onclick = async () => {
-        if (!confirm("Revoke this mandate? The agent and every sub-agent it handed authority to lose it. Counterparties that asked to be told hear at once; the rest stop honouring it within about 30 seconds. This cannot be undone.")) return;
+        if (!confirm("Revoke this mandate? The agent, and every other agent it handed authority to, lose it. Services that asked to be told hear at once; the rest stop honouring it within about 30 seconds. This cannot be undone.")) return;
         rv.disabled = true;
         try { await api("POST", "/mandates/" + id + "/revoke", { reason: "revoked by principal" }); await load(); } catch (e) { err.textContent = e.message; rv.disabled = false; }
       };

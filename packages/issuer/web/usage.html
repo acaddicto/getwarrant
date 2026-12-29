@@ -77,7 +77,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
   <header><span class="mark">w</span>Warrant <span class="who" id="who"></span></header>
   <main>
     <div class="letter">
-      <div class="head"><div class="eyebrow">Counterparty usage</div><h1 id="title">Usage</h1></div>
+      <div class="head"><div class="eyebrow">Usage for your service</div><h1 id="title">Usage</h1></div>
       <div id="stage"></div>
     </div>
   </main>
@@ -108,7 +108,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
   };
 
   const ask = (err) => {
-    $("title").textContent = "See what the issuer has counted for your service";
+    $("title").textContent = "See what Warrant has counted for your service";
     $("who").textContent = "";
     $("stage").innerHTML =
       '<div class="sec"><h2>Open it from your own code</h2><p>Only the holder of your service\u2019s signing key can read its usage, and that key never belongs in a web page. Your code makes a link that is good for five minutes:</p>' +
@@ -117,7 +117,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
       '<textarea id="pass" spellcheck="false" autocomplete="off" placeholder="https://getwarrant.dev/usage#\u2026"></textarea>' +
       (err ? '<div class="err">' + esc(err) + "</div>" : "") +
       '<div class="actions"><button class="btn primary" id="go">Show usage</button></div></div>' +
-      '<div class="sec"><h2>What is counted</h2><p>One verified action is one decision the issuer records for your service: allow, confirm or deny. Replayed attempts and dry runs are not counted. Nothing is charged during the preview. <a href="/#pricing">Pricing</a></p></div>';
+      '<div class="sec"><h2>What is counted</h2><p>One verified action is one decision Warrant records for your service: allow, confirm or deny. Replayed attempts and test checks are not counted. Nothing is charged during the preview. <a href="/#pricing">Pricing</a></p></div>';
     $("go").onclick = () => { try { const p = parsePass($("pass").value); if (!p) return ask("Paste a usage link first."); load(p); } catch (e) { ask(e.message); } };
   };
 
@@ -140,8 +140,8 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
       '<div class="stat"><b>' + n(cur.over_allowance) + "</b><span>over the allowance</span></div></div>" +
       '<div class="bar' + (over ? " over" : "") + '" role="img" aria-label="' + pct + ' percent of the monthly allowance used"><i style="width:' + pct + '%"></i></div>' +
       "<p>" + (u.billing === "none" ? "Nothing is charged for this. Warrant is in preview and has no billing; going over the allowance changes nothing. At the published price of US$0.01 per verified action past the allowance (US$0.005 past 100,000 in a month), this month so far would come to <b>" + usd(cur.verified_actions) + "</b>." : "Billing: " + esc(u.billing) + ".") + "</p></div>" +
-      '<div class="sec"><h2>By month</h2>' + (rows ? '<div class="tbl"><table><thead><tr><th>Month</th><th class="num">Verified actions</th><th class="num">Allowed</th><th class="num">Confirm asked</th><th class="num">Denied</th><th class="num">Of which hosted</th><th class="num">Dry runs</th><th class="num">Over allowance</th><th class="num">At the published price</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : "<p>Nothing has been counted for this service yet.</p>") +
-      '<p style="font-size:12.5px">Hosted means the issuer ran the checks for you. Dry runs are shown but never counted as verified actions. Months are in UTC.</p></div>' +
+      '<div class="sec"><h2>By month</h2>' + (rows ? '<div class="tbl"><table><thead><tr><th>Month</th><th class="num">Verified actions</th><th class="num">Allowed</th><th class="num">Confirm asked</th><th class="num">Denied</th><th class="num">Checked by Warrant</th><th class="num">Test checks</th><th class="num">Over allowance</th><th class="num">At the published price</th></tr></thead><tbody>' + rows + "</tbody></table></div>" : "<p>Nothing has been counted for this service yet.</p>") +
+      '<p style="font-size:12.5px">Checked by Warrant means Warrant ran the checks for you instead of your own code. Test checks (dry runs) are shown but never counted as verified actions. Months are in UTC.</p></div>' +
       '<div class="sec"><div class="actions"><button class="btn" id="again">Use another link</button></div></div>';
     $("again").onclick = () => ask();
   };
@@ -155,13 +155,13 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--sunk);padding:1px
       if (!r.ok) {
         const why = j.error === "stale" ? "This link is more than five minutes old. Make a new one with verifier.usageLink()."
           : j.error === "bad_signature" ? "The signature on this link does not match the service it names."
-          : j.error === "counterparty_unknown" ? "The issuer does not know that service or key. Register the key first."
+          : j.error === "counterparty_unknown" ? "Warrant does not know that service or key. Register the key first."
           : r.status === 429 ? "Too many requests. Wait a minute and try again."
-          : (j.message || j.error || "The issuer answered " + r.status) + ".";
+          : (j.message || j.error || "Warrant answered " + r.status) + ".";
         return ask(why);
       }
       show(j);
-    } catch { ask("The issuer could not be reached. Check your connection and try again."); }
+    } catch { ask("Warrant could not be reached. Check your connection and try again."); }
   };
 
   // Take the pass out of the address bar so it is not left in history or copied along with the page address.

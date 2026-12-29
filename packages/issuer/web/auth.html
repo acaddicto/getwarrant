@@ -40,12 +40,12 @@ a{color:#1F3FBF}
   try {
     const r = await fetch(BASE + "/auth/oidc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ root: started.root, id_token: frag.get("id_token") }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) return fail(j.message || j.error || "The issuer refused the sign-in.");
+    if (!r.ok) return fail(j.message || j.error || "Warrant refused the sign-in.");
     sessionStorage.setItem("warrant.session", j.session);
     // Only ever back to a path on this site.
     const back = typeof started.back === "string" && /^\/(?!\/)/.test(started.back) ? started.back : "/account";
     location.replace(back);
-  } catch (e) { fail("The issuer cannot be reached: " + e.message); }
+  } catch (e) { fail("Warrant cannot be reached: " + e.message); }
 })();
 </script>
 </body>
